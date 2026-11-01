@@ -110,6 +110,10 @@ python -m json.tool custom_components/walkingpad/manifest.json
 
 # YAML validation
 python -c "import yaml; yaml.safe_load(open('custom_components/walkingpad/services.yaml'))"
+
+# Unit tests (pytest + pytest-homeassistant-custom-component)
+pip install -r requirements_test.txt   # once, in the project venv
+cd integration && python -m pytest tests -v
 ```
 
 ### Git Workflow

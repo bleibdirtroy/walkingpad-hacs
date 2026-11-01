@@ -1,0 +1,107 @@
+"""Tests für die Gesamt-Statistik-Logik im Coordinator (Persistenz über HA-Neustarts)."""
+
+import pytest
+
+from custom_components.walkingpad.coordinator import WalkingPadCoordinator
+
+from .conftest import TEST_ADDRESS, TEST_NAME, make_status
+
+
+async def _update(coordinator: WalkingPadCoordinator, status) -> dict:
+    """Füttert den Coordinator mit einem gefälschten Gerätestatus."""
+    coordinator.controller.last_status = status
+    return await coordinator._async_update_data()
+
+
+def _make_coordinator(hass) -> WalkingPadCoordinator:
+    """Erstellt einen Coordinator mit verbundenem Fake-Controller."""
+    coordinator = WalkingPadCoordinator(hass, TEST_ADDRESS, TEST_NAME)
+    coordinator.controller = type("C", (), {})()  # Platzhalter, wird unten ersetzt
+    from .conftest import FakeController
+
+    coordinator.controller = FakeController()
+    coordinator._connected = True
+    return coordinator
+
+
+async def test_total_equals_session_on_first_run(hass):
+    """Ohne Offset entspricht der Gesamt-Wert dem Session-Wert."""
+    coordinator = _make_coordinator(hass)
+    data = await _update(coordinator, make_status(steps=1000, dist=100))
+    assert data["steps"] == 1000
+    assert data["total_steps"] == 1000
+    assert data["total_distance"] == 1.0  # dist=100 -> 1.0 km
+
+
+async def test_device_reset_is_added_to_total(hass):
+    """Wenn das Gerät zurückgesetzt wird, zählt die alte Session zum Gesamt-Wert."""
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=3000, dist=300))
+    # Gerät startet neu bei 0
+    data = await _update(coordinator, make_status(steps=100, dist=10))
+    assert data["steps"] == 100
+    assert data["total_steps"] == 3100  # 3000 + 100
+    assert data["total_distance"] == 3.1  # 3.0 + 0.1
+    assert coordinator.total_steps_offset == 3000
+
+
+async def test_stats_survive_coordinator_restart(hass):
+    """BUGFIX: Nach einem HA-Neustart (neuer Coordinator) bleiben die Offsets erhalten."""
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=3000, dist=300))
+    await _update(coordinator, make_status(steps=100, dist=10))  # Reset -> offset=3000
+    await coordinator._async_save_stats()
+
+    # "HA-Neustart": neuer Coordinator, gleicher Store (gleiche Adresse)
+    new_coordinator = _make_coordinator(hass)
+    await new_coordinator._async_load_stats()
+
+    assert new_coordinator.total_steps_offset == 3000
+    assert new_coordinator.total_distance_offset == 3.0
+    assert new_coordinator._last_device_steps == 100
+
+
+async def test_no_double_counting_after_restart(hass):
+    """BUGFIX: Nach Neustart darf die laufende Session NICHT doppelt gezählt werden."""
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=3000, dist=300))
+    await coordinator._async_save_stats()
+
+    # "HA-Neustart" während das Band weiterläuft (steps steigt auf 3500)
+    new_coordinator = _make_coordinator(hass)
+    await new_coordinator._async_load_stats()
+    data = await _update(new_coordinator, make_status(steps=3500, dist=350))
+
+    assert data["total_steps"] == 3500  # NICHT 6500!
+    assert new_coordinator.total_steps_offset == 0
+
+
+async def test_reset_while_ha_was_down_is_detected(hass):
+    """Geräte-Reset während HA aus war wird dank persistentem _last_device_steps erkannt."""
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=5000, dist=500))
+    await coordinator._async_save_stats()
+
+    # "HA-Neustart"; das Gerät wurde in der Zwischenzeit neu gestartet (steps=50)
+    new_coordinator = _make_coordinator(hass)
+    await new_coordinator._async_load_stats()
+    data = await _update(new_coordinator, make_status(steps=50, dist=5))
+
+    assert data["total_steps"] == 5050  # 5000 + 50
+    assert new_coordinator.total_steps_offset == 5000
+
+
+async def test_store_roundtrip(hass):
+    """Store speichert und lädt alle relevanten Werte."""
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=1234, dist=56))
+    await _update(coordinator, make_status(steps=10, dist=1))  # Reset
+    await coordinator._async_save_stats()
+
+    fresh = WalkingPadCoordinator(hass, TEST_ADDRESS, TEST_NAME)
+    await fresh._async_load_stats()
+
+    assert fresh.total_steps_offset == 1234
+    assert fresh.total_distance_offset == 0.56
+    assert fresh._last_device_steps == 10
+    assert fresh._last_device_distance == 0.01

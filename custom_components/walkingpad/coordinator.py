@@ -8,12 +8,15 @@ from typing import Any
 from bleak import BleakScanner
 from bleak.exc import BleakError
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from ph4_walkingpad.pad import Controller, WalkingPad, WalkingPadCurStatus
 
 from .const import DOMAIN, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
+
+STORAGE_VERSION = 1
 
 # Belt States vom WalkingPad
 BELT_STATE_STANDBY = 0
@@ -45,16 +48,48 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._lock = asyncio.Lock()
         self._last_status: WalkingPadCurStatus | None = None
 
+        # Persistent über HA-Neustarts (geschrieben in .storage/)
+        self._store: Store = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}_stats_{address}"
+        )
         # Für Gesamt-Statistik: letzte Werte vom Gerät
         self._last_device_steps: int | None = None
         self._last_device_distance: float | None = None
-        # Akkumulierte Werte (werden von Sensoren aktualisiert)
+        # Akkumulierte Werte (bei Geräte-Reset hochgezählt)
         self.total_steps_offset: int = 0
         self.total_distance_offset: float = 0.0
 
     async def _async_setup(self) -> None:
-        """Verbindet beim Setup."""
+        """Lädt gespeicherte Statistik und verbindet beim Setup."""
+        await self._async_load_stats()
         await self._async_connect()
+
+    async def _async_load_stats(self) -> None:
+        """Lädt die persistente Gesamt-Statistik aus dem Storage."""
+        data = await self._store.async_load()
+        if data is None:
+            _LOGGER.info("Keine gespeicherte Statistik gefunden, starte bei 0")
+            return
+        self.total_steps_offset = int(data.get("total_steps_offset", 0))
+        self.total_distance_offset = float(data.get("total_distance_offset", 0.0))
+        self._last_device_steps = data.get("last_device_steps")
+        self._last_device_distance = data.get("last_device_distance")
+        _LOGGER.info(
+            "Statistik wiederhergestellt: offset=%s Schritte, %.2f km",
+            self.total_steps_offset,
+            self.total_distance_offset,
+        )
+
+    async def _async_save_stats(self) -> None:
+        """Speichert die Gesamt-Statistik persistent."""
+        await self._store.async_save(
+            {
+                "total_steps_offset": self.total_steps_offset,
+                "total_distance_offset": self.total_distance_offset,
+                "last_device_steps": self._last_device_steps,
+                "last_device_distance": self._last_device_distance,
+            }
+        )
 
     async def _async_connect(self) -> bool:
         """Verbindet mit dem WalkingPad."""
@@ -114,22 +149,28 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             belt_state = status.belt_state
 
             # Gesamt-Statistik berechnen:
-            # Wenn das Gerät neu gestartet wurde (steps kleiner als vorher),
+            # Wenn das Gerät neu gestartet wurde (Wert kleiner als vorher),
             # addieren wir den letzten Wert zum Offset
-            if self._last_device_steps is not None:
-                if device_steps < self._last_device_steps:
-                    # Gerät wurde zurückgesetzt - zur Gesamt-Statistik addieren
-                    self.total_steps_offset += self._last_device_steps
-                    _LOGGER.info("Schritt-Reset erkannt: +%s Schritte zur Gesamt-Statistik",
-                                self._last_device_steps)
-                if device_distance < self._last_device_distance:
-                    # Distanz wurde zurückgesetzt
-                    self.total_distance_offset += self._last_device_distance
-                    _LOGGER.info("Distanz-Reset erkannt: +%.2f km zur Gesamt-Statistik",
-                                self._last_device_distance)
+            stats_changed = False
+            if self._last_device_steps is not None and device_steps < self._last_device_steps:
+                # Gerät wurde zurückgesetzt - zur Gesamt-Statistik addieren
+                self.total_steps_offset += self._last_device_steps
+                _LOGGER.info("Schritt-Reset erkannt: +%s Schritte zur Gesamt-Statistik",
+                            self._last_device_steps)
+                stats_changed = True
+            if self._last_device_distance is not None and device_distance < self._last_device_distance:
+                # Distanz wurde zurückgesetzt
+                self.total_distance_offset += self._last_device_distance
+                _LOGGER.info("Distanz-Reset erkannt: +%.2f km zur Gesamt-Statistik",
+                            self._last_device_distance)
+                stats_changed = True
 
             self._last_device_steps = device_steps
             self._last_device_distance = device_distance
+
+            # Nur speichern wenn sich was geändert hat (spart Schreibzugriffe)
+            if stats_changed:
+                await self._async_save_stats()
 
             # Gesamt-Werte berechnen
             total_steps = self.total_steps_offset + device_steps
@@ -205,6 +246,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
 
     async def async_disconnect(self) -> None:
         """Trennt die Verbindung sauber."""
+        # Statistik final persistent speichern
+        await self._async_save_stats()
         if self.controller and self._connected:
             try:
                 await self.controller.stop_belt()

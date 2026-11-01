@@ -213,83 +213,35 @@ class WalkingPadStatusSensor(WalkingPadSensorBase):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# Gesamt-Statistik Sensoren (persistent über Neustarts mit RestoreEntity)
+# Gesamt-Statistik Sensoren (persistent über Neustarts via Coordinator-Store)
 # ═══════════════════════════════════════════════════════════════════════
 
-class WalkingPadTotalSensorBase(CoordinatorEntity, RestoreEntity, SensorEntity):
-    """Basisklasse für persistente Gesamt-Sensoren."""
-
-    def __init__(
-        self,
-        coordinator: WalkingPadCoordinator,
-        entry: ConfigEntry,
-    ) -> None:
-        """Initialisiert den Sensor."""
-        super().__init__(coordinator)
-        self._entry = entry
-        self._attr_device_info = _device_info(entry)
-        self._total_value: float = 0.0  # Wird wiederhergestellt
-        self._last_session_value: float = 0.0  # Letzter Wert vom Gerät
-
-    async def async_added_to_hass(self) -> None:
-        """Wird aufgerufen wenn die Entity zu HA hinzugefügt wird."""
-        await super().async_added_to_hass()
-        # Letzten gespeicherten Wert wiederherstellen
-        if (last_state := await self.async_get_last_state()) is not None:
-            try:
-                self._total_value = float(last_state.state)
-                _LOGGER.info("%s: Wert wiederhergestellt: %s", self.entity_id, self._total_value)
-            except (ValueError, TypeError):
-                _LOGGER.warning("%s: Konnte Wert nicht wiederherstellen: %s",
-                               self.entity_id, last_state.state)
-                self._total_value = 0.0
-        else:
-            _LOGGER.info("%s: Kein gespeicherter Wert gefunden, starte bei 0", self.entity_id)
-
-    def _calculate_total(self, session_value: float) -> float:
-        """
-        Berechnet den Gesamt-Wert.
-        Erkennt wenn das Gerät zurückgesetzt wurde (Session-Wert kleiner als vorher).
-        """
-        # Reset erkannt? (Session-Wert ist kleiner als der letzte)
-        if session_value < self._last_session_value:
-            # Vorherige Session zum Gesamt-Wert addieren
-            self._total_value += self._last_session_value
-            _LOGGER.info("%s: Reset erkannt, Gesamt-Wert jetzt: %s",
-                        self.entity_id, self._total_value)
-
-        self._last_session_value = session_value
-        return self._total_value + session_value
-
-
-class WalkingPadTotalStepsSensor(WalkingPadTotalSensorBase):
-    """Schritte GESAMT (persistent über Neustarts)."""
+class WalkingPadTotalStepsSensor(WalkingPadSensorBase):
+    """Schritte GESAMT (persistent über Neustarts, berechnet im Coordinator)."""
 
     _attr_name = "Schritte (Gesamt)"
-    _attr_state_class = SensorStateClass.TOTAL
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = "Schritte"
     _attr_icon = "mdi:shoe-print"
-    _attr_entity_category = None  # Haupt-Entity, nicht Diagnostik
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry)
         self._attr_unique_id = f"{entry.entry_id}_total_steps"
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Gesamte Schrittzahl."""
         if self.coordinator.data:
-            session_steps = float(self.coordinator.data.get("steps", 0))
-            return int(self._calculate_total(session_steps))
-        return int(self._total_value)
+            return int(self.coordinator.data.get("total_steps", 0))
+        return None
 
 
-class WalkingPadTotalDistanceSensor(WalkingPadTotalSensorBase):
-    """Distanz GESAMT in km (persistent über Neustarts)."""
+class WalkingPadTotalDistanceSensor(WalkingPadSensorBase):
+    """Distanz GESAMT in km (persistent über Neustarts, berechnet im Coordinator)."""
 
     _attr_name = "Distanz (Gesamt)"
     _attr_device_class = SensorDeviceClass.DISTANCE
-    _attr_state_class = SensorStateClass.TOTAL
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
     _attr_icon = "mdi:map-marker-distance"
 
@@ -298,12 +250,11 @@ class WalkingPadTotalDistanceSensor(WalkingPadTotalSensorBase):
         self._attr_unique_id = f"{entry.entry_id}_total_distance"
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
         """Gesamte Distanz in km."""
         if self.coordinator.data:
-            session_distance = float(self.coordinator.data.get("distance", 0))
-            return round(self._calculate_total(session_distance), 2)
-        return round(self._total_value, 2)
+            return round(float(self.coordinator.data.get("total_distance", 0)), 2)
+        return None
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -328,14 +279,30 @@ class WalkingPadDailySensorBase(CoordinatorEntity, RestoreEntity, SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Wird aufgerufen wenn die Entity zu HA hinzugefügt wird."""
         await super().async_added_to_hass()
-        # Gespeicherte Werte wiederherstellen (Datum + Startwert)
+        # Gespeicherten Tages-Startwert wiederherstellen (nur wenn gleicher Tag)
         if (last_state := await self.async_get_last_state()) is not None:
-            # Wir speichern nur den täglichen Wert, das Datum rekonstruieren wir
-            try:
-                # Wenn letzter Wert gespeichert, nehmen wir an es war heute
-                self._daily_date = date.today().isoformat()
-            except (ValueError, TypeError):
-                self._daily_date = None
+            saved_date = last_state.attributes.get("date")
+            if saved_date == date.today().isoformat():
+                try:
+                    self._daily_date = saved_date
+                    self._daily_start_value = float(
+                        last_state.attributes.get("start_value", 0.0)
+                    )
+                    _LOGGER.info(
+                        "%s: Tages-Startwert wiederhergestellt: %s",
+                        self.entity_id, self._daily_start_value,
+                    )
+                except (ValueError, TypeError):
+                    _LOGGER.warning("%s: Konnte Startwert nicht wiederherstellen",
+                                    self.entity_id)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Speichert Datum + Startwert persistent als State-Attribute."""
+        return {
+            "date": self._daily_date,
+            "start_value": self._daily_start_value,
+        }
 
     def _calculate_daily(self, total_value: float) -> float:
         """
