@@ -101,7 +101,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         return (time.monotonic() - self._last_connect_attempt) < delay
 
     async def _async_connect(self) -> bool:
-        """Verbindet mit dem WalkingPad (unter dem Lock)."""
+        """Verbindet mit dem WalkingPad (unter dem Lock, räumt alten Controller auf)."""
         async with self._lock:
             # Doppelte Prüfung: ein paralleler Task könnte schon verbunden haben
             if self._connected and self.controller is not None:
@@ -109,20 +109,35 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
 
             self._connect_failures += 1
             self._last_connect_attempt = time.monotonic()
+
+            # Alten Controller sauber aufräumen (verhindert Connection-Leaks)
+            if self.controller is not None:
+                try:
+                    await self.controller.disconnect()
+                except Exception as err:
+                    _LOGGER.debug("Alter Controller nicht trennbar: %s", err)
+                self.controller = None
+
+            controller = Controller()
             try:
-                self.controller = Controller()
-                await self.controller.run(self.address)
-                self.controller.on_cur_status_received = self._on_status
-                await self.controller.switch_mode(WalkingPad.MODE_MANUAL)
+                await controller.run(self.address)
+                controller.on_cur_status_received = self._on_status
+                await controller.switch_mode(WalkingPad.MODE_MANUAL)
                 await asyncio.sleep(0.5)
-                self._connected = True
-                self._connect_failures = 0
-                _LOGGER.info("Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address)
-                return True
             except Exception as err:
                 _LOGGER.error("Verbindungsfehler: %s", err)
+                try:
+                    await controller.disconnect()
+                except Exception:
+                    pass
                 self._connected = False
                 return False
+
+            self.controller = controller
+            self._connected = True
+            self._connect_failures = 0
+            _LOGGER.info("Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address)
+            return True
 
     def _on_status(self, sender, status: WalkingPadCurStatus) -> None:
         """Callback für Status-Updates vom Gerät (läuft im BLE-Thread).

@@ -49,28 +49,30 @@ class FakeController:
 
     def __init__(self) -> None:
         self.on_cur_status_received = None
+        self.calls: list[tuple] = []
 
     async def run(self, address) -> None:
+        self.calls.append(("run", address))
         if self.fail_on_run:
             raise BleakError("Verbindungsfehler (simuliert)")
 
     async def switch_mode(self, mode) -> None:
-        return None
+        self.calls.append(("switch_mode", mode))
 
     async def ask_stats(self) -> None:
-        return None
+        self.calls.append(("ask_stats",))
 
     async def start_belt(self) -> None:
-        return None
+        self.calls.append(("start_belt",))
 
     async def stop_belt(self) -> None:
-        return None
+        self.calls.append(("stop_belt",))
 
     async def change_speed(self, speed) -> None:
-        return None
+        self.calls.append(("change_speed", speed))
 
     async def disconnect(self) -> None:
-        return None
+        self.calls.append(("disconnect",))
 
 
 @pytest.fixture(autouse=True)

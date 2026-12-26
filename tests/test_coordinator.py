@@ -124,3 +124,17 @@ async def test_reconnect_backoff(hass):
         await coordinator._async_update_data()
     assert "Backoff" in str(err.value)
     assert coordinator._connect_failures == 1  # nicht erhöht -> kein neuer Versuch
+
+
+async def test_old_controller_is_disconnected_on_reconnect(hass):
+    """Bei einem Reconnect wird der alte Controller aufgeräumt."""
+    coordinator = WalkingPadCoordinator(hass, TEST_ADDRESS, TEST_NAME)
+    await coordinator._async_connect()
+    old_controller = coordinator.controller
+
+    # Verbindung als verloren markieren und neu verbinden
+    coordinator._connected = False
+    await coordinator._async_connect()
+
+    assert ("disconnect",) in old_controller.calls
+    assert coordinator.controller is not old_controller
