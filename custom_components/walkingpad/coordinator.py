@@ -34,6 +34,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         hass: HomeAssistant,
         address: str,
         name: str,
+        mode_on_connect: bool = True,
     ) -> None:
         """Initialisiert den Coordinator."""
         super().__init__(
@@ -44,6 +45,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         )
         self.address = address
         self.device_name = name
+        self._mode_on_connect = mode_on_connect
         self.controller: Controller | None = None
         self._connected = False
         self._lock = asyncio.Lock()
@@ -122,7 +124,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             try:
                 await controller.run(self.address)
                 controller.on_cur_status_received = self._on_status
-                await controller.switch_mode(WalkingPad.MODE_MANUAL)
+                if self._mode_on_connect:
+                    await controller.switch_mode(WalkingPad.MODE_MANUAL)
                 await asyncio.sleep(0.5)
             except Exception as err:
                 _LOGGER.error("Verbindungsfehler: %s", err)

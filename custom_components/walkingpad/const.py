@@ -13,6 +13,9 @@ CONF_SCAN_TIMEOUT: Final = "scan_timeout"
 DEFAULT_NAME: Final = "WalkingPad"
 DEFAULT_SCAN_TIMEOUT: Final = 10
 
+# Optionen
+CONF_MODE_ON_CONNECT: Final = "mode_on_connect"
+
 # Geschwindigkeiten
 MIN_SPEED: Final = 0.5
 MAX_SPEED: Final = 6.0

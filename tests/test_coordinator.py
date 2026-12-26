@@ -138,3 +138,26 @@ async def test_old_controller_is_disconnected_on_reconnect(hass):
 
     assert ("disconnect",) in old_controller.calls
     assert coordinator.controller is not old_controller
+
+
+async def test_mode_on_connect_disabled(hass):
+    """Mit mode_on_connect=False wird kein Modus-Wechsel beim Connect ausgeführt."""
+    coordinator = WalkingPadCoordinator(
+        hass, TEST_ADDRESS, TEST_NAME, mode_on_connect=False
+    )
+    await coordinator._async_connect()
+
+    assert coordinator._connected is True
+    calls = coordinator.controller.calls
+    assert ("run", TEST_ADDRESS) in calls
+    assert not any(c[0] == "switch_mode" for c in calls)
+
+
+async def test_mode_on_connect_enabled_by_default(hass):
+    """Standardmäßig wird beim Connect in den Manuell-Modus geschaltet."""
+    coordinator = WalkingPadCoordinator(hass, TEST_ADDRESS, TEST_NAME)
+    await coordinator._async_connect()
+
+    assert coordinator._connected is True
+    calls = coordinator.controller.calls
+    assert ("switch_mode", 1) in calls  # MODE_MANUAL = 1

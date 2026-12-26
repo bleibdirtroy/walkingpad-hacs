@@ -18,6 +18,19 @@
       "unknown": "Unknown error"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "WalkingPad options",
+        "data": {
+          "mode_on_connect": "Switch to manual mode on connect"
+        },
+        "data_description": {
+          "mode_on_connect": "If disabled, the WalkingPad keeps its last set mode (e.g. auto) after connecting."
+        }
+      }
+    }
+  },
   "services": {
     "start": {
       "name": "Start",

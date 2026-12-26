@@ -93,3 +93,24 @@ async def test_duplicate_address_aborts(hass: HomeAssistant):
 
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+async def test_options_flow(hass: HomeAssistant, mock_config_entry):
+    """Options Flow zeigt das Formular und speichert die Modus-Option."""
+    from custom_components.walkingpad.const import CONF_MODE_ON_CONNECT
+
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_MODE_ON_CONNECT: False}
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_MODE_ON_CONNECT] is False

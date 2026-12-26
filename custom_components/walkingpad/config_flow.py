@@ -13,7 +13,12 @@ from homeassistant.data_entry_flow import FlowResult
 if TYPE_CHECKING:
     from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 
-from .const import DOMAIN, DEFAULT_NAME, DEFAULT_SCAN_TIMEOUT
+from .const import (
+    CONF_MODE_ON_CONNECT,
+    DEFAULT_NAME,
+    DEFAULT_SCAN_TIMEOUT,
+    DOMAIN,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -130,8 +135,12 @@ class WalkingPadOptionsFlow(config_entries.OptionsFlow):
     """Options Flow für WalkingPad."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        """Initialisiert den Options Flow."""
-        self.config_entry = config_entry
+        """Initialisiert den Flow.
+
+        Der Entry wird privat gespeichert, statt auf das erst in neueren
+        HA-Versionen automatisch gesetzte `self.config_entry` zu verlassen.
+        """
+        self._entry = config_entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -140,4 +149,12 @@ class WalkingPadOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        return self.async_show_form(step_id="init")
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Optional(
+                    CONF_MODE_ON_CONNECT,
+                    default=self._entry.options.get(CONF_MODE_ON_CONNECT, True),
+                ): bool,
+            }),
+        )

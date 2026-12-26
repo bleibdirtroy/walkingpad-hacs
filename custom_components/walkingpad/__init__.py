@@ -11,11 +11,12 @@ from homeassistant.helpers import config_validation as cv
 from ph4_walkingpad.pad import Controller
 
 from .const import (
+    ATTR_SPEED,
+    CONF_MODE_ON_CONNECT,
     DOMAIN,
     SERVICE_SET_SPEED,
     SERVICE_START,
     SERVICE_STOP,
-    ATTR_SPEED,
 )
 from .coordinator import WalkingPadCoordinator
 
@@ -34,8 +35,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Setzt die WalkingPad Integration ein."""
     address = entry.data[CONF_ADDRESS]
     name = entry.data.get(CONF_NAME, "WalkingPad")
+    mode_on_connect = entry.options.get(CONF_MODE_ON_CONNECT, True)
 
-    coordinator = WalkingPadCoordinator(hass, address, name)
+    coordinator = WalkingPadCoordinator(hass, address, name, mode_on_connect)
     # Gespeicherte Statistik explizit laden – unabhängig davon, ob die
     # HA-Version den _async_setup-Hook des DataUpdateCoordinator kennt
     # (existiert erst seit HA 2024.8).
@@ -50,7 +52,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Plattformen laden
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    # Bei Options-Änderungen neu laden
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+
     return True
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Lädt den Entry nach Options-Änderungen neu."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

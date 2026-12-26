@@ -18,6 +18,19 @@
       "unknown": "Unbekannter Fehler"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "WalkingPad Optionen",
+        "data": {
+          "mode_on_connect": "Bei Verbindung in den Manuell-Modus schalten"
+        },
+        "data_description": {
+          "mode_on_connect": "Wenn deaktiviert, behält das WalkingPad nach einer Verbindung den zuletzt eingestellten Modus (z. B. Auto)."
+        }
+      }
+    }
+  },
   "services": {
     "start": {
       "name": "Start",
