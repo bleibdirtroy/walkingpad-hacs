@@ -3,12 +3,11 @@
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import WalkingPadCoordinator
+from .entity import WalkingPadEntity
 
 SPEED_PRESETS = [
     ("Langsam", 1.0, "mdi:tortoise"),
@@ -55,51 +54,41 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-def _device_info(entry: ConfigEntry) -> DeviceInfo:
-    """Erstellt die Device Info."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=entry.data.get("name", "WalkingPad"),
-        manufacturer="KingSmith",
-        model="WalkingPad",
-    )
+class WalkingPadButtonBase(WalkingPadEntity, ButtonEntity):
+    """Basisklasse für WalkingPad Buttons."""
 
 
-class WalkingPadStartButton(CoordinatorEntity, ButtonEntity):
+class WalkingPadStartButton(WalkingPadButtonBase):
     """Button zum Starten des Bands."""
 
     _attr_name = "Start"
     _attr_icon = "mdi:play-circle"
 
     def __init__(self, coordinator: WalkingPadCoordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._entry = entry
+        super().__init__(coordinator, entry)
         self._attr_unique_id = f"{entry.entry_id}_start"
-        self._attr_device_info = _device_info(entry)
 
     async def async_press(self) -> None:
         """Startet das Band."""
         await self.coordinator.async_start_belt()
 
 
-class WalkingPadStopButton(CoordinatorEntity, ButtonEntity):
+class WalkingPadStopButton(WalkingPadButtonBase):
     """Button zum Stoppen des Bands."""
 
     _attr_name = "Stop"
     _attr_icon = "mdi:stop-circle"
 
     def __init__(self, coordinator: WalkingPadCoordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._entry = entry
+        super().__init__(coordinator, entry)
         self._attr_unique_id = f"{entry.entry_id}_stop"
-        self._attr_device_info = _device_info(entry)
 
     async def async_press(self) -> None:
         """Stoppt das Band."""
         await self.coordinator.async_stop_belt()
 
 
-class WalkingPadSpeedPresetButton(CoordinatorEntity, ButtonEntity):
+class WalkingPadSpeedPresetButton(WalkingPadButtonBase):
     """Button für Geschwindigkeits-Presets."""
 
     def __init__(
@@ -110,20 +99,18 @@ class WalkingPadSpeedPresetButton(CoordinatorEntity, ButtonEntity):
         speed: float,
         icon: str,
     ) -> None:
-        super().__init__(coordinator)
-        self._entry = entry
+        super().__init__(coordinator, entry)
         self._speed = speed
         self._attr_name = f"Speed {speed:.1f} km/h ({preset_name})"
         self._attr_unique_id = f"{entry.entry_id}_speed_{int(speed * 10)}"
         self._attr_icon = icon
-        self._attr_device_info = _device_info(entry)
 
     async def async_press(self) -> None:
         """Setzt die voreingestellte Geschwindigkeit."""
         await self.coordinator.async_set_speed(self._speed)
 
 
-class WalkingPadModeButton(CoordinatorEntity, ButtonEntity):
+class WalkingPadModeButton(WalkingPadButtonBase):
     """Button zum Wechseln des Modus (Auto/Manuell/Standby)."""
 
     def __init__(
@@ -134,13 +121,11 @@ class WalkingPadModeButton(CoordinatorEntity, ButtonEntity):
         mode: int,
         icon: str,
     ) -> None:
-        super().__init__(coordinator)
-        self._entry = entry
+        super().__init__(coordinator, entry)
         self._mode = mode
         self._attr_name = f"Modus: {mode_name}"
         self._attr_unique_id = f"{entry.entry_id}_mode_{mode}"
         self._attr_icon = icon
-        self._attr_device_info = _device_info(entry)
 
     async def async_press(self) -> None:
         """Wechselt den Modus."""

@@ -1,17 +1,14 @@
 """Number Entity für WalkingPad Geschwindigkeit."""
 
-from typing import Any
-
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfSpeed
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, MIN_SPEED, MAX_SPEED, SPEED_STEP
+from .const import DOMAIN, MAX_SPEED, MIN_SPEED, SPEED_STEP
 from .coordinator import WalkingPadCoordinator
+from .entity import WalkingPadEntity
 
 
 async def async_setup_entry(
@@ -24,11 +21,10 @@ async def async_setup_entry(
     async_add_entities([WalkingPadSpeedNumber(coordinator, entry)])
 
 
-class WalkingPadSpeedNumber(CoordinatorEntity, NumberEntity):
+class WalkingPadSpeedNumber(WalkingPadEntity, NumberEntity):
     """Number Entity für die Geschwindigkeit."""
 
     _attr_name = "Geschwindigkeit"
-    _attr_unique_id_suffix = "speed_control"
     _attr_native_min_value = MIN_SPEED
     _attr_native_max_value = MAX_SPEED
     _attr_native_step = SPEED_STEP
@@ -42,15 +38,8 @@ class WalkingPadSpeedNumber(CoordinatorEntity, NumberEntity):
         entry: ConfigEntry,
     ) -> None:
         """Initialisiert die Number Entity."""
-        super().__init__(coordinator)
-        self._entry = entry
+        super().__init__(coordinator, entry)
         self._attr_unique_id = f"{entry.entry_id}_speed_control"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.data.get("name", "WalkingPad"),
-            manufacturer="KingSmith",
-            model="WalkingPad",
-        )
 
     @property
     def native_value(self) -> float | None:

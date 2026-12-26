@@ -10,16 +10,15 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     UnitOfLength,
-    UnitOfTime,
     UnitOfSpeed,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import WalkingPadCoordinator
+from .entity import WalkingPadEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,7 +38,7 @@ async def async_setup_entry(
         WalkingPadDistanceSensor(coordinator, entry),
         WalkingPadTimeSensor(coordinator, entry),
         WalkingPadStatusSensor(coordinator, entry),
-        # Tägliche Statistik (Reset um Mitternacht)
+        # Tägliche Statistik (Reset um Mitternacht, berechnet im Coordinator)
         WalkingPadDailyStepsSensor(coordinator, entry),
         WalkingPadDailyDistanceSensor(coordinator, entry),
         # Gesamt-Statistik (persistent über Neustarts)
@@ -50,34 +49,8 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-def _device_info(entry: ConfigEntry) -> DeviceInfo:
-    """Erstellt die Device Info."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=entry.data.get("name", "WalkingPad"),
-        manufacturer="KingSmith",
-        model="WalkingPad",
-        sw_version="1.0",
-    )
-
-
-class WalkingPadSensorBase(CoordinatorEntity, SensorEntity):
+class WalkingPadSensorBase(WalkingPadEntity, SensorEntity):
     """Basisklasse für WalkingPad Sensoren."""
-
-    def __init__(
-        self,
-        coordinator: WalkingPadCoordinator,
-        entry: ConfigEntry,
-    ) -> None:
-        """Initialisiert den Sensor."""
-        super().__init__(coordinator)
-        self._entry = entry
-        self._attr_device_info = _device_info(entry)
-
-    @property
-    def available(self) -> bool:
-        """Nur verfügbar, wenn das letzte Update erfolgreich war und Daten vorliegen."""
-        return super().available and self.coordinator.data is not None
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -184,7 +157,6 @@ class WalkingPadStatusSensor(WalkingPadSensorBase):
             return None
         belt_state = self.coordinator.data.get("belt_state", 0)
         is_running = self.coordinator.data.get("is_running", False)
-        speed = self.coordinator.data.get("speed", 0)
 
         states = {
             0: "Bereit",

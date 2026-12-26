@@ -4,11 +4,6 @@ from typing import Final
 
 DOMAIN: Final = "walkingpad"
 
-# Config
-CONF_ADDRESS: Final = "address"
-CONF_NAME: Final = "name"
-CONF_SCAN_TIMEOUT: Final = "scan_timeout"
-
 # Default Werte
 DEFAULT_NAME: Final = "WalkingPad"
 DEFAULT_SCAN_TIMEOUT: Final = 10
@@ -37,9 +32,3 @@ SERVICE_SET_SPEED: Final = "set_speed"
 
 # Attribute
 ATTR_SPEED: Final = "speed"
-ATTR_STEPS: Final = "steps"
-ATTR_DISTANCE: Final = "distance"
-ATTR_TIME: Final = "time"
-ATTR_CALORIES: Final = "calories"
-ATTR_BELT_STATE: Final = "belt_state"
-ATTR_MODE: Final = "mode"
