@@ -16,8 +16,10 @@ MIN_SPEED: Final = 0.5
 MAX_SPEED: Final = 6.0
 SPEED_STEP: Final = 0.5
 
-# Update Interval
-UPDATE_INTERVAL: Final = 1  # Sekunden
+# Update Interval der automatischen Hintergrund-Abfrage (Sekunden).
+# Befehle (Buttons/Services) gehen davon unabhaengig sofort durch und
+# loesen einen sofortigen Refresh aus.
+UPDATE_INTERVAL: Final = 5
 
 # Timeout beim Warten auf eine Status-Antwort des Geräts (Sekunden)
 STATUS_TIMEOUT: Final = 3

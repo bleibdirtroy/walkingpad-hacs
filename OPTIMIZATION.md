@@ -166,11 +166,15 @@ allein (Wert kleiner als vorher) bleibt protokollbedingt – als Limitation doku
 
 - **Version?** `manifest.json` steht noch auf 1.1.1 – vor einem Release auf 1.2.0 bumpen
   (neue Option + Verhaltensänderungen) und Tag setzen (siehe AGENTS.md).
-- **`UPDATE_INTERVAL` bleibt 1 s** – mit Event-Warten ist ein Zyklus jetzt schnell;
-  bei Bedarf später konfigurierbar machen.
 
-## Nachträgliche Entscheidung (2026-12-26)
+## Nachträgliche Entscheidungen
 
+- **`UPDATE_INTERVAL` auf 5 s gesetzt (2026-12-26, Nutzerentscheidung).** Die automatische
+  Hintergrund-Abfrage pollen jetzt alle 5 s statt jede Sekunde. Befehle (Buttons, Number,
+  Services) sind davon unberührt: Sie werden sofort gesendet und lösen einen sofortigen
+  Refresh aus (`async_request_refresh`, Immediate-Debouncer). Ein wachsendes Intervall
+  (2 → 5 → 10 …) wurde verworfen – es würde genau im Lauf-Betrieb die Live-Anzeige
+  verschlechtern; der Reconnect-Backoff (#6) deckt den sinnvollen Fall bereits ab.
 - **`async_disconnect()` stoppt das Band nicht mehr.** Zuvor wurde beim Unload/HA-Neustart
   `stop_belt()` gesendet. Nach Nutzerentscheidung gilt: HA ausschalten heißt nicht Band
   anhalten – es wird nur die BLE-Verbindung getrennt. Die Schritte während der HA-Auszeit
