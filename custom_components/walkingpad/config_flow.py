@@ -1,7 +1,7 @@
 """Config Flow für WalkingPad."""
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from bleak import BleakScanner
@@ -9,6 +9,9 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_ADDRESS, CONF_NAME
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+
+if TYPE_CHECKING:
+    from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 
 from .const import DOMAIN, DEFAULT_NAME, DEFAULT_SCAN_TIMEOUT
 
@@ -98,11 +101,11 @@ class WalkingPadConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_bluetooth(
-        self, discovery_info: dict[str, Any]
+        self, discovery_info: "BluetoothServiceInfoBleak"
     ) -> FlowResult:
         """Bluetooth Auto-Discovery."""
-        address = discovery_info["address"]
-        name = discovery_info.get("name", DEFAULT_NAME)
+        address = discovery_info.address
+        name = discovery_info.name or DEFAULT_NAME
 
         await self.async_set_unique_id(address)
         self._abort_if_unique_id_configured()

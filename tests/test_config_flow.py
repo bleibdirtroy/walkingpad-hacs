@@ -52,10 +52,14 @@ async def test_user_flow_auto_discovery(hass: HomeAssistant):
 
 async def test_bluetooth_flow(hass: HomeAssistant):
     """Bluetooth-Discovery erstellt direkt einen Eintrag."""
+    from types import SimpleNamespace
+
+    # HA übergibt ein BluetoothServiceInfoBleak-Objekt (mit Attributen, kein Dict)
+    discovery_info = SimpleNamespace(address=TEST_ADDRESS, name=TEST_NAME)
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": "bluetooth"},
-        data={"address": TEST_ADDRESS, "name": TEST_NAME},
+        data=discovery_info,
     )
     await hass.async_block_till_done()
 
