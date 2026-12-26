@@ -12,6 +12,7 @@
 - **Language:** Python 3.11+
 - **Communication:** Bluetooth Low Energy (BLE) via `bleak` and `ph4-walkingpad`
 - **Tested with:** KingSmith WalkingPad C1 only (A1, R1 PRO not tested)
+- **Current version:** 1.2.1 (see `manifest.json`)
 
 ---
 
@@ -22,8 +23,8 @@ integration/
 ├── AGENTS.md                 # This file
 ├── README.md                 # English documentation (HACS shows this)
 ├── README_de.md              # German documentation
-├── OPTIMIZATION.md           # Umgesetzte Stabilitäts-/Performance-Fixes (Stand: alle erledigt)
-├── FEATURES.md               # Ideen für neue Features (ungenutzt, Idee-Sammlung)
+├── OPTIMIZATION.md           # Umgesetzte Fixes + nachträgliche Entscheidungen (Stand: aktuell)
+├── FEATURES.md               # Bereinigte Kandidaten-Liste für neue Features
 ├── LICENSE                   # MIT License
 ├── hacs.json                 # HACS configuration
 ├── .gitignore                # Python/HA ignores
@@ -33,7 +34,7 @@ integration/
         ├── manifest.json     # HA integration manifest (version, requirements)
         ├── __init__.py       # Setup, services, platform loading
         ├── config_flow.py    # Setup wizard (auto-discovery by name "WalkingPad") + OptionsFlow
-        ├── const.py          # Constants (DOMAIN, speeds, backoff, etc.)
+        ├── const.py          # Constants (DOMAIN, speeds, intervals, spacing, backoff)
         ├── coordinator.py    # DataUpdateCoordinator - BLE connection & data
         ├── entity.py         # Shared base entity (DeviceInfo, available)
         ├── sensor.py         # Sensors (session, daily, total)
@@ -92,6 +93,12 @@ integration/
 - **Cloud:** **NONE** - completely local
 - **Reconnect:** Automatic with exponential backoff (5s → 300s, see `RECONNECT_BACKOFF` in `const.py`)
 - **Setup:** Entry loads even if the pad is offline; entities show `unavailable` until connected
+- **Polling:** Activity-based - 1s while running, 5s idle (`UPDATE_INTERVAL_RUNNING`/`UPDATE_INTERVAL_IDLE`);
+  adjusted after every update based on `is_running` (belt running OR speed > 0)
+- **Command spacing:** All BLE writes go through `_async_send()` which enforces `COMMAND_SPACING` (0.7s) -
+  works around a bug in the ph4 library's spacing logic (sleeps elapsed instead of remaining time)
+- **Disconnect:** Belt keeps running on unload/HA shutdown (user decision 2026-12-26); only the BLE
+  connection is closed. Steps taken while HA is down are picked up on reconnect via the device counters
 
 ---
 
@@ -115,7 +122,7 @@ python -m json.tool custom_components/walkingpad/manifest.json
 # YAML validation
 python -c "import yaml; yaml.safe_load(open('custom_components/walkingpad/services.yaml'))"
 
-# Unit tests (pytest + pytest-homeassistant-custom-component)
+# Unit tests (pytest + pytest-homeassistant-custom-component, currently 35 tests)
 pip install -r requirements_test.txt   # once, in the project venv
 cd integration && python -m pytest tests -v
 ```
@@ -133,14 +140,14 @@ git commit -m "Description"
 git push origin main
 
 # Release (create tag)
-git tag -a v1.2.0 -m "Release v1.2.0 - Description"
-git push origin v1.2.0
+git tag -a vX.Y.Z -m "Release vX.Y.Z - Description"
+git push origin vX.Y.Z
 ```
 
 ### Version Bumping
 1. Update `version` in `custom_components/walkingpad/manifest.json`
-2. Create git tag with same version: `v1.2.0`
-3. Push tag: `git push origin v1.2.0`
+2. Create annotated git tag with same version and English patch notes: `vX.Y.Z`
+3. Push main and tag: `git push origin main && git push origin vX.Y.Z`
 
 ---
 
@@ -151,6 +158,8 @@ git push origin v1.2.0
 - ✅ Keep it **100% local** - no cloud, no external APIs
 - ✅ Use `CoordinatorEntity` for all entities
 - ✅ Use the coordinator `Store` (`.storage/`) for persistent values (total + daily stats)
+- ✅ Route **all BLE writes** through `_async_send()` in `coordinator.py` (enforces `COMMAND_SPACING`);
+  never call `controller.ask_stats()`/`stop_belt()`/`change_speed()` directly
 - ✅ Keep compatibility with the **minimum HA version in `hacs.json`** (currently 2024.1.0) -
   check helper signatures when HA changes them (example: `async_extract_config_entry_ids`
   changed in 2025.12; see `_async_extract_entry_ids` in `__init__.py` for the compat pattern)
@@ -164,12 +173,21 @@ git push origin v1.2.0
 - ❌ Remove the `brand/` icons - HACS needs them
 - ❌ Change the domain `walkingpad` - must match folder name
 - ❌ Forget to update `translations/` when adding strings
+- ❌ Add naive verify-and-retry on commands (the belt ramps up/down over seconds → false retries);
+  a ramp-aware check would be required
 
 ---
 
 ## 🐛 Known Limitations
 
 - **Only tested with WalkingPad C1** - other models (A1, R1 PRO) not verified
+- **Start countdown state unmapped:** during the C1's beeping start countdown the pad reports a
+  `belt_state` outside the mapped 0–3 → status sensor shows "Unbekannt". Raw value still to be
+  identified (debug log: `Status empfangen: … belt_state=X`), then map it (e.g. "Startet …")
+- **Pad power-cycle while HA is down:** device counters reset; steps between last save and the
+  reset are lost (protocol limitation, no device-side total counters)
+- **`ph4-walkingpad` command spacing is buggy** (sleeps elapsed instead of remaining time) -
+  compensated by `_async_send()` in the coordinator; worth reporting upstream
 - **No maintenance/calibration mode** in the `ph4-walkingpad` library
 - **No calorie data** from device (would be estimation only - we don't show this)
 - Device must be in Bluetooth range (no WiFi/cloud fallback)
@@ -184,7 +202,8 @@ git push origin v1.2.0
 | Add/change buttons | `button.py` |
 | Change speed slider | `number.py` |
 | Shared entity base / device info | `entity.py` |
-| BLE logic, connection | `coordinator.py` |
+| BLE logic, connection, command spacing (`_async_send`) | `coordinator.py` |
+| Poll intervals, command spacing, backoff constants | `const.py` |
 | Setup flow, auto-discovery, options | `config_flow.py` |
 | Version, requirements | `manifest.json` |
 | HACS metadata | `hacs.json` |
