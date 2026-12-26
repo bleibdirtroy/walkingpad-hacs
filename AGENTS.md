@@ -225,7 +225,7 @@ git push origin vX.Y.Z
 
 ## 🤖 AI Usage
 
-This project was developed with AI assistance (Claude). All code is reviewed, tested, and verified with a real WalkingPad C1 device.
+This project was developed with AI assistance (Claude).
 
 ---
 
