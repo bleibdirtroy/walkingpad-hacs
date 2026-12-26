@@ -42,7 +42,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # HA-Version den _async_setup-Hook des DataUpdateCoordinator kennt
     # (existiert erst seit HA 2024.8).
     await coordinator._async_load_stats()
-    await coordinator.async_config_entry_first_refresh()
+
+    # Entry auch dann laden, wenn das Pad gerade nicht erreichbar ist:
+    # die Entities sind dann "unavailable" und der Coordinator verbindet
+    # im Hintergrund (mit Backoff) nach, sobald das Pad in Reichweite ist.
+    await coordinator.async_refresh()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
