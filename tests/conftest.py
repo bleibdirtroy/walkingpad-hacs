@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from bleak.exc import BleakError
 from homeassistant.const import CONF_ADDRESS, CONF_NAME
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -44,12 +45,14 @@ class FakeController:
     """
 
     last_status = make_status()
+    fail_on_run = False  # True simuliert einen Verbindungsfehler
 
     def __init__(self) -> None:
         self.on_cur_status_received = None
 
     async def run(self, address) -> None:
-        return None
+        if self.fail_on_run:
+            raise BleakError("Verbindungsfehler (simuliert)")
 
     async def switch_mode(self, mode) -> None:
         return None
@@ -80,11 +83,13 @@ def enable_custom_integrations(enable_custom_integrations):
 def mock_ble_controller():
     """Patcht den BLE-Controller, damit keine echte Bluetooth-Verbindung nötig ist."""
     FakeController.last_status = make_status()
+    FakeController.fail_on_run = False
     with patch(
         "custom_components.walkingpad.coordinator.Controller", FakeController
     ):
         yield
     FakeController.last_status = make_status()
+    FakeController.fail_on_run = False
 
 
 @pytest.fixture(autouse=True)

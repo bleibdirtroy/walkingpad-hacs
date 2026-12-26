@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -12,7 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from ph4_walkingpad.pad import Controller, WalkingPad, WalkingPadCurStatus
 
-from .const import DOMAIN, UPDATE_INTERVAL
+from .const import DOMAIN, RECONNECT_BACKOFF, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +48,10 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._connected = False
         self._lock = asyncio.Lock()
         self._last_status: WalkingPadCurStatus | None = None
+
+        # Reconnect-Backoff
+        self._connect_failures = 0
+        self._last_connect_attempt: float | None = None
 
         # Persistent über HA-Neustarts (geschrieben in .storage/)
         self._store: Store = Store(
@@ -86,12 +91,24 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             }
         )
 
+    def _reconnect_backoff_active(self) -> bool:
+        """Prüft, ob nach Fehlversuchen noch Backoff-Zeit läuft."""
+        if self._connect_failures == 0 or self._last_connect_attempt is None:
+            return False
+        delay = RECONNECT_BACKOFF[
+            min(self._connect_failures - 1, len(RECONNECT_BACKOFF) - 1)
+        ]
+        return (time.monotonic() - self._last_connect_attempt) < delay
+
     async def _async_connect(self) -> bool:
         """Verbindet mit dem WalkingPad (unter dem Lock)."""
         async with self._lock:
             # Doppelte Prüfung: ein paralleler Task könnte schon verbunden haben
             if self._connected and self.controller is not None:
                 return True
+
+            self._connect_failures += 1
+            self._last_connect_attempt = time.monotonic()
             try:
                 self.controller = Controller()
                 await self.controller.run(self.address)
@@ -99,6 +116,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
                 await self.controller.switch_mode(WalkingPad.MODE_MANUAL)
                 await asyncio.sleep(0.5)
                 self._connected = True
+                self._connect_failures = 0
                 _LOGGER.info("Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address)
                 return True
             except Exception as err:
@@ -126,6 +144,12 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self) -> dict[str, Any]:
         """Holt aktuelle Daten vom WalkingPad."""
         if not self._connected or not self.controller:
+            # Reconnect nur, wenn keine Backoff-Zeit läuft
+            if self._reconnect_backoff_active():
+                raise UpdateFailed(
+                    "Reconnect-Backoff aktiv nach "
+                    f"{self._connect_failures} Fehlversuchen"
+                )
             # Versuche neu zu verbinden
             if not await self._async_connect():
                 raise UpdateFailed("Keine Verbindung zum WalkingPad")

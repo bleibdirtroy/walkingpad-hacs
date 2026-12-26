@@ -1,10 +1,11 @@
 """Tests für die Gesamt-Statistik-Logik im Coordinator (Persistenz über HA-Neustarts)."""
 
 import pytest
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.walkingpad.coordinator import WalkingPadCoordinator
 
-from .conftest import TEST_ADDRESS, TEST_NAME, make_status
+from .conftest import TEST_ADDRESS, TEST_NAME, FakeController, make_status
 
 
 async def _update(coordinator: WalkingPadCoordinator, status) -> dict:
@@ -105,3 +106,21 @@ async def test_store_roundtrip(hass):
     assert fresh.total_distance_offset == 0.56
     assert fresh._last_device_steps == 10
     assert fresh._last_device_distance == 0.01
+
+
+async def test_reconnect_backoff(hass):
+    """Nach einem Fehlversuch wird nicht sofort erneut verbunden (Backoff)."""
+    FakeController.fail_on_run = True
+
+    coordinator = WalkingPadCoordinator(hass, TEST_ADDRESS, TEST_NAME)
+
+    # Erster Versuch schlägt fehl
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    assert coordinator._connect_failures == 1
+
+    # Direkter zweiter Versuch: Backoff aktiv -> kein neuer Verbindungsversuch
+    with pytest.raises(UpdateFailed) as err:
+        await coordinator._async_update_data()
+    assert "Backoff" in str(err.value)
+    assert coordinator._connect_failures == 1  # nicht erhöht -> kein neuer Versuch

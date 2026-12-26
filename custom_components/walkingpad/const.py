@@ -21,6 +21,9 @@ SPEED_STEP: Final = 0.5
 # Update Interval
 UPDATE_INTERVAL: Final = 1  # Sekunden
 
+# Reconnect-Backoff in Sekunden (nach dem letzten Wert bleibt es dabei)
+RECONNECT_BACKOFF: Final = (5, 15, 30, 60, 120, 300)
+
 # Service Namen
 SERVICE_START: Final = "start"
 SERVICE_STOP: Final = "stop"
