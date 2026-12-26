@@ -6,14 +6,19 @@ import time
 from datetime import date, timedelta
 from typing import Any
 
-from bleak import BleakScanner
 from bleak.exc import BleakError
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from ph4_walkingpad.pad import Controller, WalkingPad, WalkingPadCurStatus
 
-from .const import DOMAIN, RECONNECT_BACKOFF, STATUS_TIMEOUT, UPDATE_INTERVAL
+from .const import (
+    DOMAIN,
+    RECONNECT_BACKOFF,
+    SAVE_INTERVAL,
+    STATUS_TIMEOUT,
+    UPDATE_INTERVAL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +53,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._mode_on_connect = mode_on_connect
         self.controller: Controller | None = None
         self._connected = False
+        # Schützt alle Zugriffe auf den BLE-Controller (Commands + Polling)
         self._lock = asyncio.Lock()
         self._last_status: WalkingPadCurStatus | None = None
         # Wird vom BLE-Callback (via Event-Loop) gesetzt, wenn Status-Daten eintreffen
@@ -71,9 +77,12 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._daily_date: str | None = None
         self._daily_start_steps: int = 0
         self._daily_start_distance: float = 0.0
+        # Debounced Speichern: Dirty-Flag + Zeitpunkt des letzten Saves
+        self._dirty = False
+        self._last_save_time = 0.0
 
     async def _async_load_stats(self) -> None:
-        """Lädt die persistente Gesamt-Statistik aus dem Storage."""
+        """Lädt die persistente Statistik aus dem Storage."""
         data = await self._store.async_load()
         if data is None:
             _LOGGER.info("Keine gespeicherte Statistik gefunden, starte bei 0")
@@ -92,7 +101,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         )
 
     async def _async_save_stats(self) -> None:
-        """Speichert die Gesamt-Statistik persistent."""
+        """Speichert die Statistik persistent und resettet die Save-Debounce."""
         await self._store.async_save(
             {
                 "total_steps_offset": self.total_steps_offset,
@@ -104,6 +113,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
                 "daily_start_distance": self._daily_start_distance,
             }
         )
+        self._last_save_time = time.monotonic()
+        self._dirty = False
 
     def _reconnect_backoff_active(self) -> bool:
         """Prüft, ob nach Fehlversuchen noch Backoff-Zeit läuft."""
@@ -115,7 +126,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         return (time.monotonic() - self._last_connect_attempt) < delay
 
     async def _async_connect(self) -> bool:
-        """Verbindet mit dem WalkingPad (unter dem Lock, räumt alten Controller auf)."""
+        """Verbindet mit dem WalkingPad (mit Lock, räumt alten Controller auf)."""
         async with self._lock:
             # Doppelte Prüfung: ein paralleler Task könnte schon verbunden haben
             if self._connected and self.controller is not None:
@@ -138,7 +149,6 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
                 controller.on_cur_status_received = self._on_status
                 if self._mode_on_connect:
                     await controller.switch_mode(WalkingPad.MODE_MANUAL)
-                await asyncio.sleep(0.5)
             except Exception as err:
                 _LOGGER.error("Verbindungsfehler: %s", err)
                 try:
@@ -151,14 +161,15 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             self.controller = controller
             self._connected = True
             self._connect_failures = 0
-            _LOGGER.info("Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address)
+            _LOGGER.info(
+                "Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address
+            )
             return True
 
     def _on_status(self, sender, status: WalkingPadCurStatus) -> None:
         """Callback für Status-Updates vom Gerät (läuft im BLE-Thread).
 
-        Reicht das Update nur thread-sicher an den HA-Event-Loop weiter,
-        statt den State direkt aus dem BLE-Thread zu verändern.
+        Reicht das Update nur thread-sicher an den HA-Event-Loop weiter.
         """
         self.hass.loop.call_soon_threadsafe(self._handle_status, status)
 
@@ -169,19 +180,18 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._status_event.set()
         _LOGGER.debug(
             "Status empfangen: steps=%s dist=%s speed=%s belt_state=%s",
-            status.steps, status.dist, status.speed, status.belt_state
+            status.steps, status.dist, status.speed, status.belt_state,
         )
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Holt aktuelle Daten vom WalkingPad."""
-        if not self._connected or not self.controller:
+        if not self._connected or self.controller is None:
             # Reconnect nur, wenn keine Backoff-Zeit läuft
             if self._reconnect_backoff_active():
                 raise UpdateFailed(
                     "Reconnect-Backoff aktiv nach "
                     f"{self._connect_failures} Fehlversuchen"
                 )
-            # Versuche neu zu verbinden
             if not await self._async_connect():
                 raise UpdateFailed("Keine Verbindung zum WalkingPad")
 
@@ -225,16 +235,28 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         if self._last_device_steps is not None and device_steps < self._last_device_steps:
             # Gerät wurde zurückgesetzt - zur Gesamt-Statistik addieren
             self.total_steps_offset += self._last_device_steps
-            _LOGGER.info("Schritt-Reset erkannt: +%s Schritte zur Gesamt-Statistik",
-                        self._last_device_steps)
+            _LOGGER.info(
+                "Schritt-Reset erkannt: +%s Schritte zur Gesamt-Statistik",
+                self._last_device_steps,
+            )
             stats_changed = True
-        if self._last_device_distance is not None and device_distance < self._last_device_distance:
+        if (
+            self._last_device_distance is not None
+            and device_distance < self._last_device_distance
+        ):
             # Distanz wurde zurückgesetzt
             self.total_distance_offset += self._last_device_distance
-            _LOGGER.info("Distanz-Reset erkannt: +%.2f km zur Gesamt-Statistik",
-                        self._last_device_distance)
+            _LOGGER.info(
+                "Distanz-Reset erkannt: +%.2f km zur Gesamt-Statistik",
+                self._last_device_distance,
+            )
             stats_changed = True
 
+        if (
+            device_steps != self._last_device_steps
+            or device_distance != self._last_device_distance
+        ):
+            self._dirty = True
         self._last_device_steps = device_steps
         self._last_device_distance = device_distance
 
@@ -257,8 +279,12 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         daily_steps = max(0, total_steps - self._daily_start_steps)
         daily_distance = max(0.0, round(total_distance - self._daily_start_distance, 2))
 
-        # Nur speichern wenn sich was geändert hat (spart Schreibzugriffe)
-        if stats_changed:
+        # Speichern: bei Reset/Tageswechsel sofort, sonst debounced (spart
+        # Schreibzugriffe und verringert Datenverlust bei Abstürzen)
+        if stats_changed or (
+            self._dirty
+            and time.monotonic() - self._last_save_time >= SAVE_INTERVAL
+        ):
             await self._async_save_stats()
 
         # Daten zusammenstellen (nur echte Werte vom Gerät!)
@@ -328,12 +354,12 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         # Statistik final persistent speichern
         await self._async_save_stats()
         async with self._lock:
-            if self.controller and self._connected:
+            if self.controller is not None and self._connected:
                 try:
                     await self.controller.stop_belt()
-                    await asyncio.sleep(0.3)
                     await self.controller.disconnect()
                     _LOGGER.info("Verbindung getrennt")
                 except Exception as err:
                     _LOGGER.warning("Fehler beim Trennen: %s", err)
             self._connected = False
+            self.controller = None
