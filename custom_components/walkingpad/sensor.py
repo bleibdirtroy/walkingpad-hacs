@@ -76,6 +76,11 @@ class WalkingPadSensorBase(CoordinatorEntity, SensorEntity):
         self._entry = entry
         self._attr_device_info = _device_info(entry)
 
+    @property
+    def available(self) -> bool:
+        """Nur verfügbar, wenn das letzte Update erfolgreich war und Daten vorliegen."""
+        return super().available and self.coordinator.data is not None
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # Aktuelle Session Sensoren (vom Gerät, werden bei Neustart zurückgesetzt)
@@ -99,7 +104,7 @@ class WalkingPadSpeedSensor(WalkingPadSensorBase):
         """Aktuelle Geschwindigkeit in km/h."""
         if self.coordinator.data:
             return round(self.coordinator.data.get("speed", 0), 1)
-        return 0.0
+        return None
 
 
 class WalkingPadStepsSensor(WalkingPadSensorBase):
@@ -115,11 +120,11 @@ class WalkingPadStepsSensor(WalkingPadSensorBase):
         self._attr_unique_id = f"{entry.entry_id}_steps"
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Aktuelle Schrittzahl der Session."""
         if self.coordinator.data:
             return int(self.coordinator.data.get("steps", 0))
-        return 0
+        return None
 
 
 class WalkingPadDistanceSensor(WalkingPadSensorBase):
@@ -136,11 +141,11 @@ class WalkingPadDistanceSensor(WalkingPadSensorBase):
         self._attr_unique_id = f"{entry.entry_id}_distance"
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
         """Aktuelle Distanz der Session in km."""
         if self.coordinator.data:
             return round(self.coordinator.data.get("distance", 0), 2)
-        return 0.0
+        return None
 
 
 class WalkingPadTimeSensor(WalkingPadSensorBase):
@@ -157,11 +162,11 @@ class WalkingPadTimeSensor(WalkingPadSensorBase):
         self._attr_unique_id = f"{entry.entry_id}_time"
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Aktive Zeit in Sekunden."""
         if self.coordinator.data:
             return int(self.coordinator.data.get("time", 0))
-        return 0
+        return None
 
 
 class WalkingPadStatusSensor(WalkingPadSensorBase):
@@ -175,10 +180,10 @@ class WalkingPadStatusSensor(WalkingPadSensorBase):
         self._attr_unique_id = f"{entry.entry_id}_status"
 
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | None:
         """Aktueller Status."""
         if not self.coordinator.data:
-            return "unavailable"
+            return None
         belt_state = self.coordinator.data.get("belt_state", 0)
         is_running = self.coordinator.data.get("is_running", False)
         speed = self.coordinator.data.get("speed", 0)
@@ -336,12 +341,12 @@ class WalkingPadDailyStepsSensor(WalkingPadDailySensorBase):
         self._attr_unique_id = f"{entry.entry_id}_daily_steps"
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Schritte heute."""
         if self.coordinator.data:
             total_steps = float(self.coordinator.data.get("total_steps", 0))
             return int(self._calculate_daily(total_steps))
-        return 0
+        return None
 
 
 class WalkingPadDailyDistanceSensor(WalkingPadDailySensorBase):
@@ -358,12 +363,12 @@ class WalkingPadDailyDistanceSensor(WalkingPadDailySensorBase):
         self._attr_unique_id = f"{entry.entry_id}_daily_distance"
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
         """Distanz heute in km."""
         if self.coordinator.data:
             total_distance = float(self.coordinator.data.get("total_distance", 0))
             return round(self._calculate_daily(total_distance), 2)
-        return 0.0
+        return None
 
 
 
