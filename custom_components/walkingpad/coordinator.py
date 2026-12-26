@@ -87,20 +87,24 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         )
 
     async def _async_connect(self) -> bool:
-        """Verbindet mit dem WalkingPad."""
-        try:
-            self.controller = Controller()
-            await self.controller.run(self.address)
-            self.controller.on_cur_status_received = self._on_status
-            await self.controller.switch_mode(WalkingPad.MODE_MANUAL)
-            await asyncio.sleep(0.5)
-            self._connected = True
-            _LOGGER.info("Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address)
-            return True
-        except Exception as err:
-            _LOGGER.error("Verbindungsfehler: %s", err)
-            self._connected = False
-            return False
+        """Verbindet mit dem WalkingPad (unter dem Lock)."""
+        async with self._lock:
+            # Doppelte Prüfung: ein paralleler Task könnte schon verbunden haben
+            if self._connected and self.controller is not None:
+                return True
+            try:
+                self.controller = Controller()
+                await self.controller.run(self.address)
+                self.controller.on_cur_status_received = self._on_status
+                await self.controller.switch_mode(WalkingPad.MODE_MANUAL)
+                await asyncio.sleep(0.5)
+                self._connected = True
+                _LOGGER.info("Verbunden mit WalkingPad: %s (%s)", self.device_name, self.address)
+                return True
+            except Exception as err:
+                _LOGGER.error("Verbindungsfehler: %s", err)
+                self._connected = False
+                return False
 
     def _on_status(self, sender, status: WalkingPadCurStatus) -> None:
         """Callback für Status-Updates vom Gerät (läuft im BLE-Thread).
@@ -130,8 +134,10 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             # Alten Status merken für Vergleich
             old_status = self._last_status
 
-            # Status explizit anfragen
-            await self.controller.ask_stats()
+            # Status explizit anfragen (unter dem Lock, damit sich Commands
+            # und Polling nicht auf dem BLE-Bus überlappen)
+            async with self._lock:
+                await self.controller.ask_stats()
             # Länger warten damit die Antwort kommt (mindestens 1 Sekunde)
             await asyncio.sleep(1.0)
 
@@ -217,7 +223,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         """Startet das Band."""
         if not self.controller or not self._connected:
             raise RuntimeError("Nicht verbunden")
-        await self.controller.start_belt()
+        async with self._lock:
+            await self.controller.start_belt()
         await asyncio.sleep(0.5)
         await self.async_request_refresh()
 
@@ -225,7 +232,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         """Stoppt das Band."""
         if not self.controller or not self._connected:
             raise RuntimeError("Nicht verbunden")
-        await self.controller.stop_belt()
+        async with self._lock:
+            await self.controller.stop_belt()
         await asyncio.sleep(0.5)
         await self.async_request_refresh()
 
@@ -236,7 +244,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         # Auf 0.5 Schritte runden
         speed_kmh = round(speed_kmh * 2) / 2
         speed_kmh = max(0.5, min(6.0, speed_kmh))
-        await self.controller.change_speed(int(speed_kmh * 10))
+        async with self._lock:
+            await self.controller.change_speed(int(speed_kmh * 10))
         await asyncio.sleep(0.3)
         await self.async_request_refresh()
 
@@ -244,7 +253,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         """Wechselt den Modus (0=Auto, 1=Manuell, 2=Standby)."""
         if not self.controller or not self._connected:
             raise RuntimeError("Nicht verbunden")
-        await self.controller.switch_mode(mode)
+        async with self._lock:
+            await self.controller.switch_mode(mode)
         await asyncio.sleep(0.5)
         await self.async_request_refresh()
 
@@ -252,12 +262,13 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         """Trennt die Verbindung sauber."""
         # Statistik final persistent speichern
         await self._async_save_stats()
-        if self.controller and self._connected:
-            try:
-                await self.controller.stop_belt()
-                await asyncio.sleep(0.3)
-                await self.controller.disconnect()
-                _LOGGER.info("Verbindung getrennt")
-            except Exception as err:
-                _LOGGER.warning("Fehler beim Trennen: %s", err)
-        self._connected = False
+        async with self._lock:
+            if self.controller and self._connected:
+                try:
+                    await self.controller.stop_belt()
+                    await asyncio.sleep(0.3)
+                    await self.controller.disconnect()
+                    _LOGGER.info("Verbindung getrennt")
+                except Exception as err:
+                    _LOGGER.warning("Fehler beim Trennen: %s", err)
+            self._connected = False
