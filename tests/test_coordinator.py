@@ -255,3 +255,33 @@ async def test_update_interval_adapts_to_running_state(hass):
     # Speed > 0 zaehlt auch als "laeuft" (belt_state hinkt manchmal hinterher)
     await _update(coordinator, make_status(belt_state=0, speed=20))
     assert coordinator.update_interval == timedelta(seconds=UPDATE_INTERVAL_RUNNING)
+
+
+async def test_async_send_enforces_command_spacing(hass, monkeypatch):
+    """_async_send erzwingt den Mindestabstand zwischen BLE-Schreibzugriffen."""
+    import asyncio
+
+    from custom_components.walkingpad.const import COMMAND_SPACING
+
+    sleeps = []
+
+    async def recording_sleep(delay):
+        sleeps.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", recording_sleep)
+
+    coordinator = _make_coordinator(hass)
+
+    # Erster Schreibzugriff (kein vorheriger) -> kein Warten nötig
+    async with coordinator._lock:
+        await coordinator._async_send("start_belt")
+    assert not sleeps
+    assert ("start_belt",) in coordinator.controller.calls
+    assert coordinator._last_write > 0
+
+    # Direkt darauf ein zweiter Befehl -> Restzeit bis COMMAND_SPACING abwarten
+    async with coordinator._lock:
+        await coordinator._async_send("stop_belt")
+    assert len(sleeps) == 1
+    assert 0 < sleeps[0] <= COMMAND_SPACING
+    assert ("stop_belt",) in coordinator.controller.calls

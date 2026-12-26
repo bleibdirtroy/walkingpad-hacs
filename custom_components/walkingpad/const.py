@@ -16,6 +16,11 @@ MIN_SPEED: Final = 0.5
 MAX_SPEED: Final = 6.0
 SPEED_STEP: Final = 0.5
 
+# Mindestabstand zwischen zwei BLE-Schreibzugriffen (Sekunden).
+# Die Abstandslogik der ph4-Library ist fehlerhaft – wir erzwingen den
+# Abstand selbst, damit das Pad keine Befehle verschluckt.
+COMMAND_SPACING: Final = 0.7
+
 # Update-Intervalle der automatischen Hintergrund-Abfrage (Sekunden).
 # Aktivitaetsabhaengig: schnell waehrend das Band laeuft, langsam im Leerlauf.
 # Befehle (Buttons/Services) gehen davon unabhaengig sofort durch und

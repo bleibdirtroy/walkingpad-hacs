@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from ph4_walkingpad.pad import Controller, WalkingPad, WalkingPadCurStatus
 
 from .const import (
+    COMMAND_SPACING,
     DOMAIN,
     RECONNECT_BACKOFF,
     SAVE_INTERVAL,
@@ -58,6 +59,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._connected = False
         # Schützt alle Zugriffe auf den BLE-Controller (Commands + Polling)
         self._lock = asyncio.Lock()
+        # Zeitpunkt des letzten BLE-Schreibzugriffs (für COMMAND_SPACING)
+        self._last_write: float = 0.0
         self._last_status: WalkingPadCurStatus | None = None
         # Wird vom BLE-Callback (via Event-Loop) gesetzt, wenn Status-Daten eintreffen
         self._status_event = asyncio.Event()
@@ -152,6 +155,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
                 controller.on_cur_status_received = self._on_status
                 if self._mode_on_connect:
                     await controller.switch_mode(WalkingPad.MODE_MANUAL)
+                    # Schreibzeitpunkt merken, damit der nächste Poll Abstand hält
+                    self._last_write = time.monotonic()
             except Exception as err:
                 _LOGGER.error("Verbindungsfehler: %s", err)
                 try:
@@ -208,7 +213,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._status_event.clear()
         try:
             async with self._lock:
-                await controller.ask_stats()
+                await self._async_send("ask_stats")
         except (BleakError, TimeoutError) as err:
             # Verbindung ist vermutlich tot -> Reconnect beim nächsten Update
             self._connected = False
@@ -327,13 +332,27 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._connected = True
         return data
 
+    async def _async_send(self, func: str, *args: Any) -> Any:
+        """Führt einen BLE-Schreibzugriff mit Mindestabstand aus.
+
+        Der Lock muss vom Aufrufer gehalten sein. Erzwingt COMMAND_SPACING
+        zwischen zwei Schreibzugriffen, damit das Pad keine Befehle
+        verschluckt (die Abstandslogik der ph4-Library ist fehlerhaft).
+        """
+        wait = COMMAND_SPACING - (time.monotonic() - self._last_write)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        result = await getattr(self.controller, func)(*args)
+        self._last_write = time.monotonic()
+        return result
+
     async def _async_command(self, func: str, *args: Any) -> None:
         """Führt einen Controller-Befehl unter dem Lock aus."""
         try:
             async with self._lock:
                 if not self._connected or self.controller is None:
                     raise RuntimeError("Nicht verbunden")
-                await getattr(self.controller, func)(*args)
+                await self._async_send(func, *args)
         except (BleakError, TimeoutError) as err:
             self._connected = False
             raise RuntimeError(f"BLE-Fehler: {err}") from err

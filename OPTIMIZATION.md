@@ -169,6 +169,16 @@ allein (Wert kleiner als vorher) bleibt protokollbedingt – als Limitation doku
 
 ## Nachträgliche Entscheidungen
 
+- **COMMAND_SPACING (0,7 s) zwischen BLE-Schreibzugriffen erzwungen (2026-12-26).**
+  Hintergrund: Stop-/Speed-Befehle gingen gelegentlich verloren („muss öfter drücken").
+  Die Abstandslogik der ph4-Library (`minimal_cmd_space = 0.69`) ist fehlerhaft – sie
+  wartet die vergangene statt der Restzeit – sodass Befehle zu dicht auf Poll-`ask_stats`
+  folgen und vom Pad verschluckt werden konnten. Der neue Helfer `_async_send` erzwingt
+  den Abstand für alle Schreibzugriffe (Poll, Befehle, Modus-Wechsel beim Connect) unter
+  dem bestehenden Lock. Bewusst **ohne** Erfolgskontrolle/Retry: Das Band beschleunigt
+  und abbremst über Sekunden, eine naive „Speed == Soll"-Prüfung würde Fehl-Retryen
+  auslösen. Falls Befehle trotzdem verloren gehen, wäre ein rampen-awarer Retry der
+  nächste Schritt. Test: `test_async_send_enforces_command_spacing`.
 - **`UPDATE_INTERVAL` aktivitätsabhängig: 1 s beim Laufen / 5 s im Leerlauf
   (2026-12-26, Nutzerentscheidung).** Der Coordinator setzt `update_interval` am Ende
   jedes Updates abhängig von `is_running` (belt_state == Läuft ODER Speed > 0); Start
