@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from bleak import BleakScanner
@@ -67,6 +67,10 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         # Akkumulierte Werte (bei Geräte-Reset hochgezählt)
         self.total_steps_offset: int = 0
         self.total_distance_offset: float = 0.0
+        # Tages-Statistik (Reset um Mitternacht)
+        self._daily_date: str | None = None
+        self._daily_start_steps: int = 0
+        self._daily_start_distance: float = 0.0
 
     async def _async_load_stats(self) -> None:
         """Lädt die persistente Gesamt-Statistik aus dem Storage."""
@@ -78,6 +82,9 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self.total_distance_offset = float(data.get("total_distance_offset", 0.0))
         self._last_device_steps = data.get("last_device_steps")
         self._last_device_distance = data.get("last_device_distance")
+        self._daily_date = data.get("daily_date")
+        self._daily_start_steps = int(data.get("daily_start_steps", 0))
+        self._daily_start_distance = float(data.get("daily_start_distance", 0.0))
         _LOGGER.info(
             "Statistik wiederhergestellt: offset=%s Schritte, %.2f km",
             self.total_steps_offset,
@@ -92,6 +99,9 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
                 "total_distance_offset": self.total_distance_offset,
                 "last_device_steps": self._last_device_steps,
                 "last_device_distance": self._last_device_distance,
+                "daily_date": self._daily_date,
+                "daily_start_steps": self._daily_start_steps,
+                "daily_start_distance": self._daily_start_distance,
             }
         )
 
@@ -228,13 +238,28 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._last_device_steps = device_steps
         self._last_device_distance = device_distance
 
-        # Nur speichern wenn sich was geändert hat (spart Schreibzugriffe)
-        if stats_changed:
-            await self._async_save_stats()
-
         # Gesamt-Werte berechnen
         total_steps = self.total_steps_offset + device_steps
         total_distance = round(self.total_distance_offset + device_distance, 2)
+
+        # Tages-Statistik (Reset um Mitternacht)
+        today = date.today().isoformat()
+        if self._daily_date != today:
+            self._daily_date = today
+            self._daily_start_steps = total_steps
+            self._daily_start_distance = total_distance
+            stats_changed = True
+            _LOGGER.info(
+                "Neuer Tag erkannt, Tages-Startwerte: %s Schritte, %.2f km",
+                total_steps,
+                total_distance,
+            )
+        daily_steps = max(0, total_steps - self._daily_start_steps)
+        daily_distance = max(0.0, round(total_distance - self._daily_start_distance, 2))
+
+        # Nur speichern wenn sich was geändert hat (spart Schreibzugriffe)
+        if stats_changed:
+            await self._async_save_stats()
 
         # Daten zusammenstellen (nur echte Werte vom Gerät!)
         data = {
@@ -250,15 +275,18 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             # Gesamt-Werte (persistent über Neustarts)
             "total_steps": total_steps,
             "total_distance": total_distance,
+            # Tages-Werte (Reset um Mitternacht)
+            "daily_steps": daily_steps,
+            "daily_distance": daily_distance,
             # Für Debugging
             "total_steps_offset": self.total_steps_offset,
             "total_distance_offset": self.total_distance_offset,
         }
 
         _LOGGER.debug(
-            "Daten: steps=%s (gesamt=%s) dist=%.2f (gesamt=%.2f) speed=%.1f running=%s",
-            device_steps, total_steps, device_distance, total_distance,
-            device_speed, data["is_running"]
+            "Daten: steps=%s (gesamt=%s, heute=%s) dist=%.2f (gesamt=%.2f) speed=%.1f running=%s",
+            device_steps, total_steps, daily_steps, device_distance,
+            total_distance, device_speed, data["is_running"],
         )
 
         self._connected = True

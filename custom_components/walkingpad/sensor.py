@@ -1,7 +1,6 @@
 """Sensoren für WalkingPad."""
 
 import logging
-from datetime import date
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -14,10 +13,9 @@ from homeassistant.const import (
     UnitOfTime,
     UnitOfSpeed,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -263,72 +261,10 @@ class WalkingPadTotalDistanceSensor(WalkingPadSensorBase):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# Tägliche Sensoren (Reset um Mitternacht / täglich)
+# Tägliche Sensoren (Reset um Mitternacht, berechnet im Coordinator)
 # ═══════════════════════════════════════════════════════════════════════
 
-class WalkingPadDailySensorBase(CoordinatorEntity, RestoreEntity, SensorEntity):
-    """Basisklasse für tägliche Sensoren (Reset um Mitternacht)."""
-
-    def __init__(
-        self,
-        coordinator: WalkingPadCoordinator,
-        entry: ConfigEntry,
-    ) -> None:
-        """Initialisiert den täglichen Sensor."""
-        super().__init__(coordinator)
-        self._entry = entry
-        self._attr_device_info = _device_info(entry)
-        self._daily_date: str | None = None  # "YYYY-MM-DD"
-        self._daily_start_value: float = 0.0  # Gesamt-Wert am Tagesbeginn
-
-    async def async_added_to_hass(self) -> None:
-        """Wird aufgerufen wenn die Entity zu HA hinzugefügt wird."""
-        await super().async_added_to_hass()
-        # Gespeicherten Tages-Startwert wiederherstellen (nur wenn gleicher Tag)
-        if (last_state := await self.async_get_last_state()) is not None:
-            saved_date = last_state.attributes.get("date")
-            if saved_date == date.today().isoformat():
-                try:
-                    self._daily_date = saved_date
-                    self._daily_start_value = float(
-                        last_state.attributes.get("start_value", 0.0)
-                    )
-                    _LOGGER.info(
-                        "%s: Tages-Startwert wiederhergestellt: %s",
-                        self.entity_id, self._daily_start_value,
-                    )
-                except (ValueError, TypeError):
-                    _LOGGER.warning("%s: Konnte Startwert nicht wiederherstellen",
-                                    self.entity_id)
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        """Speichert Datum + Startwert persistent als State-Attribute."""
-        return {
-            "date": self._daily_date,
-            "start_value": self._daily_start_value,
-        }
-
-    def _calculate_daily(self, total_value: float) -> float:
-        """
-        Berechnet den täglichen Wert.
-        Reset um Mitternacht: Wenn neuer Tag, Startwert = aktueller Gesamt-Wert.
-        """
-        today = date.today().isoformat()
-
-        # Erster Aufruf oder neuer Tag?
-        if self._daily_date != today:
-            # Neuer Tag - Startwert auf aktuellen Gesamt-Wert setzen
-            self._daily_start_value = total_value
-            self._daily_date = today
-            _LOGGER.info("%s: Neuer Tag erkannt, Startwert: %s", self.entity_id, total_value)
-
-        daily_value = total_value - self._daily_start_value
-        # Nie negativ werden lassen
-        return max(0, daily_value)
-
-
-class WalkingPadDailyStepsSensor(WalkingPadDailySensorBase):
+class WalkingPadDailyStepsSensor(WalkingPadSensorBase):
     """Schritte HEUTE (Reset um Mitternacht)."""
 
     _attr_name = "Schritte (Heute)"
@@ -344,12 +280,11 @@ class WalkingPadDailyStepsSensor(WalkingPadDailySensorBase):
     def native_value(self) -> int | None:
         """Schritte heute."""
         if self.coordinator.data:
-            total_steps = float(self.coordinator.data.get("total_steps", 0))
-            return int(self._calculate_daily(total_steps))
+            return int(self.coordinator.data.get("daily_steps", 0))
         return None
 
 
-class WalkingPadDailyDistanceSensor(WalkingPadDailySensorBase):
+class WalkingPadDailyDistanceSensor(WalkingPadSensorBase):
     """Distanz HEUTE in km (Reset um Mitternacht)."""
 
     _attr_name = "Distanz (Heute)"
@@ -366,9 +301,5 @@ class WalkingPadDailyDistanceSensor(WalkingPadDailySensorBase):
     def native_value(self) -> float | None:
         """Distanz heute in km."""
         if self.coordinator.data:
-            total_distance = float(self.coordinator.data.get("total_distance", 0))
-            return round(self._calculate_daily(total_distance), 2)
+            return round(float(self.coordinator.data.get("daily_distance", 0)), 2)
         return None
-
-
-

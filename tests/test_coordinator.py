@@ -173,3 +173,59 @@ async def test_status_timeout_raises_update_failed(hass, monkeypatch):
     coordinator = _make_coordinator(hass)
     with pytest.raises(UpdateFailed):
         await _update(coordinator, make_status(steps=100))
+
+
+async def test_daily_values_are_calculated(hass):
+    """Tages-Werte werden im Coordinator berechnet (Startwert = Gesamt beim ersten Update)."""
+    coordinator = _make_coordinator(hass)
+    # Erster Kontakt (wie beim Setup): Startwert wird auf den Gesamt-Wert gesetzt
+    data = await _update(coordinator, make_status(steps=0, dist=0))
+    assert data["daily_steps"] == 0
+
+    data = await _update(coordinator, make_status(steps=500, dist=50))
+    assert data["daily_steps"] == 500
+    assert data["daily_distance"] == 0.5
+
+    data = await _update(coordinator, make_status(steps=800, dist=80))
+    assert data["daily_steps"] == 800
+    assert data["total_steps"] == 800
+
+
+async def test_daily_reset_on_new_day(hass, monkeypatch):
+    """Bei Tageswechsel wird der Startwert auf den aktuellen Gesamt-Wert gesetzt."""
+    import custom_components.walkingpad.coordinator as coordinator_mod
+    from datetime import date as real_date
+
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=500, dist=50))
+
+    # Simuliere den nächsten Tag
+    class FakeDate:
+        @classmethod
+        def today(cls):
+            return real_date(2100, 1, 2)
+
+    monkeypatch.setattr(coordinator_mod, "date", FakeDate)
+
+    data = await _update(coordinator, make_status(steps=800, dist=80))
+    # Neuer Tag: Startwert = 800 -> daily = 0 (nicht 800!)
+    assert data["daily_steps"] == 0
+    assert data["total_steps"] == 800
+
+    data = await _update(coordinator, make_status(steps=900, dist=90))
+    assert data["daily_steps"] == 100  # 900 - 800
+
+
+async def test_daily_start_survives_restart(hass):
+    """Tages-Startwert wird persistent gespeichert und nach Neustart geladen."""
+    coordinator = _make_coordinator(hass)
+    await _update(coordinator, make_status(steps=500, dist=50))
+    await coordinator._async_save_stats()
+
+    new_coordinator = _make_coordinator(hass)
+    await new_coordinator._async_load_stats()
+    data = await _update(new_coordinator, make_status(steps=800, dist=80))
+
+    # Startwert 500 wurde geladen -> heute = 800 - 500 = 300
+    assert data["daily_steps"] == 300
+    assert new_coordinator._daily_start_steps == 500
