@@ -1,14 +1,23 @@
 start:
   name: Start
   description: Startet das WalkingPad Band.
+  target:
+    entity:
+      integration: walkingpad
 
 stop:
   name: Stop
   description: Stoppt das WalkingPad Band.
+  target:
+    entity:
+      integration: walkingpad
 
 set_speed:
   name: Geschwindigkeit setzen
   description: Setzt die Geschwindigkeit des WalkingPad.
+  target:
+    entity:
+      integration: walkingpad
   fields:
     speed:
       name: Geschwindigkeit
