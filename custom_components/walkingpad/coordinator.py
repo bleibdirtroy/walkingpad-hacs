@@ -350,15 +350,19 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         await self._async_command("switch_mode", mode)
 
     async def async_disconnect(self) -> None:
-        """Trennt die Verbindung sauber."""
+        """Trennt die Verbindung sauber – das Band läuft dabei bewusst weiter.
+
+        HA ausschalten/neustarten soll das Band nicht anhalten; die Schritte
+        während der HA-Auszeit holt der Reconnect über die Session-Zähler
+        des Geräts nach.
+        """
         # Statistik final persistent speichern
         await self._async_save_stats()
         async with self._lock:
             if self.controller is not None and self._connected:
                 try:
-                    await self.controller.stop_belt()
                     await self.controller.disconnect()
-                    _LOGGER.info("Verbindung getrennt")
+                    _LOGGER.info("Verbindung getrennt (Band läuft weiter)")
                 except Exception as err:
                     _LOGGER.warning("Fehler beim Trennen: %s", err)
             self._connected = False

@@ -166,7 +166,14 @@ allein (Wert kleiner als vorher) bleibt protokollbedingt – als Limitation doku
 
 - **Version?** `manifest.json` steht noch auf 1.1.1 – vor einem Release auf 1.2.0 bumpen
   (neue Option + Verhaltensänderungen) und Tag setzen (siehe AGENTS.md).
-- **`async_disconnect()` stoppt beim Unload das Band** – bestehendes Verhalten
-  (Sicherheitsfeature), bewusst unverändert gelassen.
 - **`UPDATE_INTERVAL` bleibt 1 s** – mit Event-Warten ist ein Zyklus jetzt schnell;
   bei Bedarf später konfigurierbar machen.
+
+## Nachträgliche Entscheidung (2026-12-26)
+
+- **`async_disconnect()` stoppt das Band nicht mehr.** Zuvor wurde beim Unload/HA-Neustart
+  `stop_belt()` gesendet. Nach Nutzerentscheidung gilt: HA ausschalten heißt nicht Band
+  anhalten – es wird nur die BLE-Verbindung getrennt. Die Schritte während der HA-Auszeit
+  gehen nicht verloren: Beim Reconnect meldet das Pad seine aktuellen Session-Zähler,
+  die Gesamt-Statistik zählt einfach weiter (Test: `test_unload_does_not_stop_belt`,
+  `test_no_double_counting_after_restart`).

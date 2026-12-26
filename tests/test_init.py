@@ -131,3 +131,19 @@ async def test_service_compat_old_helper_signature(
 
     # Fallback auf alte Signatur hat gegriffen, Service lief durch
     assert ("start_belt",) in coordinator.controller.calls
+
+
+async def test_unload_does_not_stop_belt(hass: HomeAssistant, mock_config_entry: MockConfigEntry):
+    """Beim Unload/HA-Neustart läuft das Band bewusst weiter (nur Disconnect)."""
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]
+    controller = coordinator.controller
+
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert ("stop_belt",) not in controller.calls
+    assert ("disconnect",) in controller.calls
