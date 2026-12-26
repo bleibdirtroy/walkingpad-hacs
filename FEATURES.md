@@ -8,27 +8,22 @@
 
 ## Kandidaten (nächste sinnvolle Schritte)
 
-### 1. Geschwindigkeits-Rampe (Service)
-Service `walkingpad.ramp`: fährt die Geschwindigkeit über N Sekunden schrittweise
-hoch/runter. Schont den Motor und läuft angenehmer an als ein harter Sprung.
-Reines Software-Feature, keine Geräteabhängigkeit. **Top-Kandidat.**
-
-### 2. Konfigurierbare Speed-Presets
+### 1. Konfigurierbare Speed-Presets
 Die 6 Speed-Buttons sind aktuell hardcodiert (`button.py`). Über den vorhandenen
 OptionsFlow (seit `mode_on_connect`) pro Nutzer einstellbar machen: Werte, Namen,
 Icons, Anzahl.
 
-### 3. Diagnose-Sensoren
+### 2. Diagnose-Sensoren
 Reconnect-Zähler, letzter Verbindungsfehler, Dauer der aktuellen Verbindung.
 Durch die Backoff-/Reconnect-Logik (#6/#7) jetzt besonders hilfreich beim
 Debuggen der BLE-Strecke. Bewusst **ohne RSSI** (stack-abhängig, unzuverlässig).
 
-### 4. Auto-Start/Stop als Blueprint
+### 3. Auto-Start/Stop als Blueprint
 Fertige Automation-Blueprints mitliefern, z. B. „Band stoppt, wenn ich das Pad
 verlasse" (nutzt den Status-Sensor). Beachte: Reaktionen auf externe Starts
 kommen mit bis zu 5 s Verzögerung (Leerlauf-Poll), danach 1 s.
 
-### 5. Max-Speed & Start-Speed konfigurieren
+### 4. Max-Speed & Start-Speed konfigurieren
 `set_pref_max_speed()` / `set_pref_start_speed()` existieren in der Library –
 sinnvoll z. B. als Sicherheitsbegrenzung. **Caveat:** Unser Speed-Clamp ist hart
 auf 0,5–6,0 km/h verdrahtet und müsste mitziehen, sonst widersprechen sich
@@ -55,6 +50,10 @@ Aber erst nach etwas Realwelt-Betrieb mit der stabilisierten Version.
 
 ## Bewusst gestrichen / bereits erledigt (2026-12-26)
 
+- **Geschwindigkeits-Rampe als Software-Service** – das Pad ramped
+  Geschwindigkeitswechsel hardware-seitig bereits selbst sanft
+  (Nutzerbeobachtung am C1); eine zusätzliche Software-Rampe wäre redundant
+  und würde das Anlaufen eher träge machen.
 - **Multi-Device/Service-Targeting** – bereits mit Optimierung #14 umgesetzt.
 - **Session-Werte über HA-Neustarts retten** – erledigt sich seit der Entscheidung
   „Band läuft bei HA-Neustart weiter": Das Pad behält seine Session-Zähler selbst,
