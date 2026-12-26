@@ -191,6 +191,9 @@ git push origin vX.Y.Z
 - **No maintenance/calibration mode** in the `ph4-walkingpad` library
 - **No calorie data** from device (would be estimation only - we don't show this)
 - Device must be in Bluetooth range (no WiFi/cloud fallback)
+- **Open observation (details in OPTIMIZATION.md):** after ~3 days of pad absence the integration
+  reportedly appears deactivated in HA until manual reload - hypotheses: pad deep sleep vs.
+  expired BlueZ device cache (candidate fix: scan before connect in `_async_connect`)
 
 ---
 

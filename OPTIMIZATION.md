@@ -196,3 +196,25 @@ allein (Wert kleiner als vorher) bleibt protokollbedingt – als Limitation doku
   gehen nicht verloren: Beim Reconnect meldet das Pad seine aktuellen Session-Zähler,
   die Gesamt-Statistik zählt einfach weiter (Test: `test_unload_does_not_stop_belt`,
   `test_no_double_counting_after_restart`).
+
+---
+
+## Offene Beobachtung / Todo (seit 2026-12-26)
+
+**Symptom (Nutzerbeobachtung):** Ist das Pad ~3 Tage nicht verfügbar, wirkt die Integration
+in HA anschließend deaktiviert; erst ein manueller Neustart der Integration macht sie wieder
+nutzbar. Nach Design müsste der Coordinator aber alle ≤5 min (Backoff-Kappe) weiter
+verbinden und der Entry geladen bleiben – irgendwo hängt also etwas.
+
+**Hypothesen:**
+1. **Pad im Deep-Sleep** – advertised nicht mehr und wacht erst bei physischer Interaktion
+   auf. Erklärt, warum „Neustart" scheinbar hilft: Man steht dabei zufällig am Pad.
+2. **BlueZ-Gerätecache abgelaufen** – `connect()` per MAC ohne vorherigen Scan schlägt nach
+   langer Abwesenheit dauerhaft fehl (bleak-Doku: erst scannen, dann verbinden).
+   Kandidat-Fix: Scan-vor-Connect in `_async_connect()`.
+3. **Entry-Zustand in HA unklar** – geladen mit unavailable-Entitäten vs. fehlgeschlagen.
+
+**Diagnose-Checkliste beim nächsten Auftreten (Nutzer notiert):**
+1. HA-Integrationsseite: Entry geladen (rote unavailable-Entitäten) oder fehlgeschlagen/deaktiviert?
+2. Reagiert das Pad auf Tastendruck (Display wacht auf)? Ist es per `bluetoothctl`/CLI-Scan sichtbar?
+3. HA-Logs zum Zeitpunkt notieren (Filter: `walkingpad`, `bleak`).
