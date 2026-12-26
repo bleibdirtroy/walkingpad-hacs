@@ -169,94 +169,87 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             if not await self._async_connect():
                 raise UpdateFailed("Keine Verbindung zum WalkingPad")
 
+        # Status explizit anfragen (unter dem Lock, damit sich Commands
+        # und Polling nicht auf dem BLE-Bus überlappen)
         try:
-            # Alten Status merken für Vergleich
-            old_status = self._last_status
-
-            # Status explizit anfragen (unter dem Lock, damit sich Commands
-            # und Polling nicht auf dem BLE-Bus überlappen)
             async with self._lock:
                 await self.controller.ask_stats()
             # Länger warten damit die Antwort kommt (mindestens 1 Sekunde)
             await asyncio.sleep(1.0)
-
-            # Aktuellen Status holen (vom Controller oder Callback)
-            status = getattr(self.controller, "last_status", None) or self._last_status
-
-            if status is None:
-                raise UpdateFailed("Keine Status-Daten empfangen")
-
-            # Prüfen ob sich was geändert hat
-            if old_status and status.rtime == old_status.rtime:
-                # Gleicher Status - trotzdem Daten zurückgeben
-                _LOGGER.debug("Status unverändert")
-
-            # Rohwerte vom Gerät
-            device_steps = status.steps
-            device_distance = status.dist / 100.0  # km
-            device_speed = status.speed / 10.0  # km/h
-            belt_state = status.belt_state
-
-            # Gesamt-Statistik berechnen:
-            # Wenn das Gerät neu gestartet wurde (Wert kleiner als vorher),
-            # addieren wir den letzten Wert zum Offset
-            stats_changed = False
-            if self._last_device_steps is not None and device_steps < self._last_device_steps:
-                # Gerät wurde zurückgesetzt - zur Gesamt-Statistik addieren
-                self.total_steps_offset += self._last_device_steps
-                _LOGGER.info("Schritt-Reset erkannt: +%s Schritte zur Gesamt-Statistik",
-                            self._last_device_steps)
-                stats_changed = True
-            if self._last_device_distance is not None and device_distance < self._last_device_distance:
-                # Distanz wurde zurückgesetzt
-                self.total_distance_offset += self._last_device_distance
-                _LOGGER.info("Distanz-Reset erkannt: +%.2f km zur Gesamt-Statistik",
-                            self._last_device_distance)
-                stats_changed = True
-
-            self._last_device_steps = device_steps
-            self._last_device_distance = device_distance
-
-            # Nur speichern wenn sich was geändert hat (spart Schreibzugriffe)
-            if stats_changed:
-                await self._async_save_stats()
-
-            # Gesamt-Werte berechnen
-            total_steps = self.total_steps_offset + device_steps
-            total_distance = round(self.total_distance_offset + device_distance, 2)
-
-            # Daten zusammenstellen (nur echte Werte vom Gerät!)
-            data = {
-                # Aktuelle Session (vom Gerät)
-                "speed": device_speed,
-                "steps": device_steps,
-                "distance": device_distance,
-                "time": status.time,
-                "belt_state": belt_state,
-                "mode": status.manual_mode,
-                # Status: läuft wenn belt_state == 1 ODER speed > 0
-                "is_running": belt_state == BELT_STATE_RUNNING or device_speed > 0,
-                # Gesamt-Werte (persistent über Neustarts)
-                "total_steps": total_steps,
-                "total_distance": total_distance,
-                # Für Debugging
-                "total_steps_offset": self.total_steps_offset,
-                "total_distance_offset": self.total_distance_offset,
-            }
-
-            _LOGGER.debug(
-                "Daten: steps=%s (gesamt=%s) dist=%.2f (gesamt=%.2f) speed=%.1f running=%s",
-                device_steps, total_steps, device_distance, total_distance,
-                device_speed, data["is_running"]
-            )
-
-            self._connected = True
-            return data
-
-        except Exception as err:
-            _LOGGER.error("Fehler beim Abrufen der Daten: %s", err)
+        except (BleakError, TimeoutError) as err:
+            # Verbindung ist vermutlich tot -> Reconnect beim nächsten Update
             self._connected = False
-            raise UpdateFailed(f"Fehler: {err}") from err
+            raise UpdateFailed(f"BLE-Fehler beim Status-Abruf: {err}") from err
+        except Exception as err:
+            # Datenfehler o. ä. -> kein Reconnect, nur Update fehlgeschlagen
+            raise UpdateFailed(f"Fehler beim Status-Abruf: {err}") from err
+
+        # Aktuellen Status holen (vom Controller oder Callback)
+        status = getattr(self.controller, "last_status", None) or self._last_status
+        if status is None:
+            raise UpdateFailed("Keine Status-Daten empfangen")
+
+        # Rohwerte vom Gerät
+        device_steps = status.steps
+        device_distance = status.dist / 100.0  # km
+        device_speed = status.speed / 10.0  # km/h
+        belt_state = status.belt_state
+
+        # Gesamt-Statistik berechnen:
+        # Wenn das Gerät neu gestartet wurde (Wert kleiner als vorher),
+        # addieren wir den letzten Wert zum Offset
+        stats_changed = False
+        if self._last_device_steps is not None and device_steps < self._last_device_steps:
+            # Gerät wurde zurückgesetzt - zur Gesamt-Statistik addieren
+            self.total_steps_offset += self._last_device_steps
+            _LOGGER.info("Schritt-Reset erkannt: +%s Schritte zur Gesamt-Statistik",
+                        self._last_device_steps)
+            stats_changed = True
+        if self._last_device_distance is not None and device_distance < self._last_device_distance:
+            # Distanz wurde zurückgesetzt
+            self.total_distance_offset += self._last_device_distance
+            _LOGGER.info("Distanz-Reset erkannt: +%.2f km zur Gesamt-Statistik",
+                        self._last_device_distance)
+            stats_changed = True
+
+        self._last_device_steps = device_steps
+        self._last_device_distance = device_distance
+
+        # Nur speichern wenn sich was geändert hat (spart Schreibzugriffe)
+        if stats_changed:
+            await self._async_save_stats()
+
+        # Gesamt-Werte berechnen
+        total_steps = self.total_steps_offset + device_steps
+        total_distance = round(self.total_distance_offset + device_distance, 2)
+
+        # Daten zusammenstellen (nur echte Werte vom Gerät!)
+        data = {
+            # Aktuelle Session (vom Gerät)
+            "speed": device_speed,
+            "steps": device_steps,
+            "distance": device_distance,
+            "time": status.time,
+            "belt_state": belt_state,
+            "mode": status.manual_mode,
+            # Status: läuft wenn belt_state == 1 ODER speed > 0
+            "is_running": belt_state == BELT_STATE_RUNNING or device_speed > 0,
+            # Gesamt-Werte (persistent über Neustarts)
+            "total_steps": total_steps,
+            "total_distance": total_distance,
+            # Für Debugging
+            "total_steps_offset": self.total_steps_offset,
+            "total_distance_offset": self.total_distance_offset,
+        }
+
+        _LOGGER.debug(
+            "Daten: steps=%s (gesamt=%s) dist=%.2f (gesamt=%.2f) speed=%.1f running=%s",
+            device_steps, total_steps, device_distance, total_distance,
+            device_speed, data["is_running"]
+        )
+
+        self._connected = True
+        return data
 
     async def async_start_belt(self) -> None:
         """Startet das Band."""
