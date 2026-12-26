@@ -59,11 +59,6 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self.total_steps_offset: int = 0
         self.total_distance_offset: float = 0.0
 
-    async def _async_setup(self) -> None:
-        """Lädt gespeicherte Statistik und verbindet beim Setup."""
-        await self._async_load_stats()
-        await self._async_connect()
-
     async def _async_load_stats(self) -> None:
         """Lädt die persistente Gesamt-Statistik aus dem Storage."""
         data = await self._store.async_load()

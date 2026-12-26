@@ -36,6 +36,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     name = entry.data.get(CONF_NAME, "WalkingPad")
 
     coordinator = WalkingPadCoordinator(hass, address, name)
+    # Gespeicherte Statistik explizit laden – unabhängig davon, ob die
+    # HA-Version den _async_setup-Hook des DataUpdateCoordinator kennt
+    # (existiert erst seit HA 2024.8).
+    await coordinator._async_load_stats()
     await coordinator.async_config_entry_first_refresh()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
