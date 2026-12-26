@@ -13,7 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from ph4_walkingpad.pad import Controller, WalkingPad, WalkingPadCurStatus
 
-from .const import DOMAIN, RECONNECT_BACKOFF, UPDATE_INTERVAL
+from .const import DOMAIN, RECONNECT_BACKOFF, STATUS_TIMEOUT, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +50,8 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._connected = False
         self._lock = asyncio.Lock()
         self._last_status: WalkingPadCurStatus | None = None
+        # Wird vom BLE-Callback (via Event-Loop) gesetzt, wenn Status-Daten eintreffen
+        self._status_event = asyncio.Event()
 
         # Reconnect-Backoff
         self._connect_failures = 0
@@ -154,6 +156,7 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
     def _handle_status(self, status: WalkingPadCurStatus) -> None:
         """Verarbeitet einen Status-Update im Event-Loop."""
         self._last_status = status
+        self._status_event.set()
         _LOGGER.debug(
             "Status empfangen: steps=%s dist=%s speed=%s belt_state=%s",
             status.steps, status.dist, status.speed, status.belt_state
@@ -172,23 +175,30 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             if not await self._async_connect():
                 raise UpdateFailed("Keine Verbindung zum WalkingPad")
 
-        # Status explizit anfragen (unter dem Lock, damit sich Commands
-        # und Polling nicht auf dem BLE-Bus überlappen)
+        controller = self.controller
+        if controller is None:
+            raise UpdateFailed("Keine Verbindung zum WalkingPad")
+
+        # Status explizit anfragen und auf die Antwort warten.
+        # Das Event wird vom BLE-Callback gesetzt – statt fest zu schlafen
+        # warten wir nur so lange, wie das Gerät wirklich braucht.
+        self._status_event.clear()
         try:
             async with self._lock:
-                await self.controller.ask_stats()
-            # Länger warten damit die Antwort kommt (mindestens 1 Sekunde)
-            await asyncio.sleep(1.0)
+                await controller.ask_stats()
         except (BleakError, TimeoutError) as err:
             # Verbindung ist vermutlich tot -> Reconnect beim nächsten Update
             self._connected = False
             raise UpdateFailed(f"BLE-Fehler beim Status-Abruf: {err}") from err
         except Exception as err:
-            # Datenfehler o. ä. -> kein Reconnect, nur Update fehlgeschlagen
             raise UpdateFailed(f"Fehler beim Status-Abruf: {err}") from err
 
-        # Aktuellen Status holen (vom Controller oder Callback)
-        status = getattr(self.controller, "last_status", None) or self._last_status
+        try:
+            await asyncio.wait_for(self._status_event.wait(), timeout=STATUS_TIMEOUT)
+        except TimeoutError as err:
+            raise UpdateFailed("Keine Status-Daten empfangen (Timeout)") from err
+
+        status = self._last_status
         if status is None:
             raise UpdateFailed("Keine Status-Daten empfangen")
 
@@ -254,44 +264,36 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
         self._connected = True
         return data
 
+    async def _async_command(self, func: str, *args: Any) -> None:
+        """Führt einen Controller-Befehl unter dem Lock aus."""
+        try:
+            async with self._lock:
+                if not self._connected or self.controller is None:
+                    raise RuntimeError("Nicht verbunden")
+                await getattr(self.controller, func)(*args)
+        except (BleakError, TimeoutError) as err:
+            self._connected = False
+            raise RuntimeError(f"BLE-Fehler: {err}") from err
+        await self.async_request_refresh()
+
     async def async_start_belt(self) -> None:
         """Startet das Band."""
-        if not self.controller or not self._connected:
-            raise RuntimeError("Nicht verbunden")
-        async with self._lock:
-            await self.controller.start_belt()
-        await asyncio.sleep(0.5)
-        await self.async_request_refresh()
+        await self._async_command("start_belt")
 
     async def async_stop_belt(self) -> None:
         """Stoppt das Band."""
-        if not self.controller or not self._connected:
-            raise RuntimeError("Nicht verbunden")
-        async with self._lock:
-            await self.controller.stop_belt()
-        await asyncio.sleep(0.5)
-        await self.async_request_refresh()
+        await self._async_command("stop_belt")
 
     async def async_set_speed(self, speed_kmh: float) -> None:
         """Setzt die Geschwindigkeit in km/h."""
-        if not self.controller or not self._connected:
-            raise RuntimeError("Nicht verbunden")
-        # Auf 0.5 Schritte runden
+        # Auf 0.5 Schritte runden und auf den gültigen Bereich begrenzen
         speed_kmh = round(speed_kmh * 2) / 2
         speed_kmh = max(0.5, min(6.0, speed_kmh))
-        async with self._lock:
-            await self.controller.change_speed(int(speed_kmh * 10))
-        await asyncio.sleep(0.3)
-        await self.async_request_refresh()
+        await self._async_command("change_speed", int(speed_kmh * 10))
 
     async def async_switch_mode(self, mode: int) -> None:
         """Wechselt den Modus (0=Auto, 1=Manuell, 2=Standby)."""
-        if not self.controller or not self._connected:
-            raise RuntimeError("Nicht verbunden")
-        async with self._lock:
-            await self.controller.switch_mode(mode)
-        await asyncio.sleep(0.5)
-        await self.async_request_refresh()
+        await self._async_command("switch_mode", mode)
 
     async def async_disconnect(self) -> None:
         """Trennt die Verbindung sauber."""

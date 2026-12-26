@@ -24,6 +24,9 @@ SPEED_STEP: Final = 0.5
 # Update Interval
 UPDATE_INTERVAL: Final = 1  # Sekunden
 
+# Timeout beim Warten auf eine Status-Antwort des Geräts (Sekunden)
+STATUS_TIMEOUT: Final = 3
+
 # Reconnect-Backoff in Sekunden (nach dem letzten Wert bleibt es dabei)
 RECONNECT_BACKOFF: Final = (5, 15, 30, 60, 120, 300)
 

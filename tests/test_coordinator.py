@@ -14,13 +14,13 @@ async def _update(coordinator: WalkingPadCoordinator, status) -> dict:
     return await coordinator._async_update_data()
 
 
-def _make_coordinator(hass) -> WalkingPadCoordinator:
+def _make_coordinator(hass, mode_on_connect: bool = True) -> WalkingPadCoordinator:
     """Erstellt einen Coordinator mit verbundenem Fake-Controller."""
-    coordinator = WalkingPadCoordinator(hass, TEST_ADDRESS, TEST_NAME)
-    coordinator.controller = type("C", (), {})()  # Platzhalter, wird unten ersetzt
-    from .conftest import FakeController
-
+    coordinator = WalkingPadCoordinator(
+        hass, TEST_ADDRESS, TEST_NAME, mode_on_connect=mode_on_connect
+    )
     coordinator.controller = FakeController()
+    coordinator.controller.on_cur_status_received = coordinator._on_status
     coordinator._connected = True
     return coordinator
 
@@ -161,3 +161,15 @@ async def test_mode_on_connect_enabled_by_default(hass):
     assert coordinator._connected is True
     calls = coordinator.controller.calls
     assert ("switch_mode", 1) in calls  # MODE_MANUAL = 1
+
+
+async def test_status_timeout_raises_update_failed(hass, monkeypatch):
+    """Antwortet das Gerät nicht, schlägt das Update fehl (statt ewig zu warten)."""
+    import custom_components.walkingpad.coordinator as coordinator_mod
+
+    monkeypatch.setattr(coordinator_mod, "STATUS_TIMEOUT", 0.05)
+    FakeController.respond_to_stats = False
+
+    coordinator = _make_coordinator(hass)
+    with pytest.raises(UpdateFailed):
+        await _update(coordinator, make_status(steps=100))

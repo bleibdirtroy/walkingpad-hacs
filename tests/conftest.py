@@ -42,9 +42,13 @@ class FakeController:
     last_status ist ein Klassenattribut: ein "neuer" Controller nach einem
     simulierten HA-Neustart meldet damit den zuletzt gesetzten Gerätestatus -
     genau wie das echte Gerät seinen Stand über einen BLE-Reconnect behält.
+
+    ask_stats() liefert die Antwort wie das echte Gerät per
+    Notification-Callback (on_cur_status_received) aus.
     """
 
     last_status = make_status()
+    respond_to_stats = True  # False simuliert ein Gerät, das nicht antwortet
     fail_on_run = False  # True simuliert einen Verbindungsfehler
 
     def __init__(self) -> None:
@@ -61,6 +65,9 @@ class FakeController:
 
     async def ask_stats(self) -> None:
         self.calls.append(("ask_stats",))
+        # Wie das echte Gerät: Status-Antwort per Callback liefern
+        if self.respond_to_stats and self.on_cur_status_received:
+            self.on_cur_status_received(None, self.last_status)
 
     async def start_belt(self) -> None:
         self.calls.append(("start_belt",))
@@ -85,18 +92,20 @@ def enable_custom_integrations(enable_custom_integrations):
 def mock_ble_controller():
     """Patcht den BLE-Controller, damit keine echte Bluetooth-Verbindung nötig ist."""
     FakeController.last_status = make_status()
+    FakeController.respond_to_stats = True
     FakeController.fail_on_run = False
     with patch(
         "custom_components.walkingpad.coordinator.Controller", FakeController
     ):
         yield
     FakeController.last_status = make_status()
+    FakeController.respond_to_stats = True
     FakeController.fail_on_run = False
 
 
 @pytest.fixture(autouse=True)
 def fast_sleep():
-    """Beschleunigt asyncio.sleep (der Coordinator wartet sonst 1s pro Update)."""
+    """Beschleunigt asyncio.sleep."""
 
     async def _sleep(_delay):
         return None
