@@ -1,74 +1,75 @@
 # Features – Ideen für neue Funktionen
 
 > Feature-Ideen für die WalkingPad-HA-Integration (`custom_components/walkingpad/`).
-> Sammelsurium – noch nichts davon ist implementiert oder priorisiert.
+> Stand 2026-12-26: bereinigt – nur noch belastbare Kandidaten, unsichere und
+> erledigte Punkte sind unten kompakt dokumentiert.
 
 ---
 
-## 🏃 Training & Statistik
+## Kandidaten (nächste sinnvolle Schritte)
 
-### Wochen-/Monats-Statistik-Sensoren
-Analog zu „Heute" (Reset Montag / 1. des Monats). Die Infrastruktur (Offset-Berechnung im
-Coordinator) steht bereits – nur neue Sensoren + Reset-Logik nötig.
-
-### Letzte Session / Historien-Sensor
-Die `ph4-walkingpad`-Library kann `ask_hist()` – das Pad speichert letzte Sessions.
-Als eigene Sensoren oder als Attribute am Status-Sensor („Letzte Session: Schritte, Distanz, Zeit").
-
-### Trainingsziel ans Gerät senden
-`set_pref_target()` existiert in der Library (Distanz-/Kalorien-/Zeit-Ziel).
-Als Number-Entity + Status-Attribut „Ziel erreicht".
-
-### Session-Werte über HA-Neustarts hinweg retten
-Aktuell gehen Session-Werte verloren, wenn HA neu startet, während das Pad läuft.
-Mit dem vorhandenen Store-Mechanismus lösbar (Session-Stand persistent machen).
-
----
-
-## 🎛️ Steuerung & Komfort
-
-### Geschwindigkeits-Rampe (Service)
+### 1. Geschwindigkeits-Rampe (Service)
 Service `walkingpad.ramp`: fährt die Geschwindigkeit über N Sekunden schrittweise
 hoch/runter. Schont den Motor und läuft angenehmer an als ein harter Sprung.
+Reines Software-Feature, keine Geräteabhängigkeit. **Top-Kandidat.**
 
-### Konfigurierbare Speed-Presets
-Die 6 Speed-Buttons sind aktuell hardcodiert (`button.py`). Über den derzeit **leeren
-OptionsFlow** pro Nutzer einstellbar machen (Werte, Namen, Icons, Anzahl).
+### 2. Konfigurierbare Speed-Presets
+Die 6 Speed-Buttons sind aktuell hardcodiert (`button.py`). Über den vorhandenen
+OptionsFlow (seit `mode_on_connect`) pro Nutzer einstellbar machen: Werte, Namen,
+Icons, Anzahl.
 
-### Auto-Start/Stop als Blueprint
-Fertige Automation-Blueprints mitliefern, z. B. „Band stoppt, wenn ich das Pad verlasse"
-(nutzt den vorhandenen Status-Sensor) oder „Starte mit 2 km/h wenn ich auf das Pad steige".
+### 3. Diagnose-Sensoren
+Reconnect-Zähler, letzter Verbindungsfehler, Dauer der aktuellen Verbindung.
+Durch die Backoff-/Reconnect-Logik (#6/#7) jetzt besonders hilfreich beim
+Debuggen der BLE-Strecke. Bewusst **ohne RSSI** (stack-abhängig, unzuverlässig).
 
-### Kindersicherung (Child-Lock) als Switch
-`set_pref_child_lock()` existiert in der Library – als Switch-Entity exponieren.
+### 4. Auto-Start/Stop als Blueprint
+Fertige Automation-Blueprints mitliefern, z. B. „Band stoppt, wenn ich das Pad
+verlasse" (nutzt den Status-Sensor). Beachte: Reaktionen auf externe Starts
+kommen mit bis zu 5 s Verzögerung (Leerlauf-Poll), danach 1 s.
 
-### Display-Einstellungen
-`set_pref_display()` / `set_pref_units_miles()` – Einheiten umschalten (km/mi) und
-Display-Belegung als Switch/Select-Entities.
-
-### Max-Speed & Start-Speed konfigurieren
+### 5. Max-Speed & Start-Speed konfigurieren
 `set_pref_max_speed()` / `set_pref_start_speed()` existieren in der Library –
-als Number-Entities, damit das Pad auch ohne offizielle App komplett konfigurierbar ist.
+sinnvoll z. B. als Sicherheitsbegrenzung. **Caveat:** Unser Speed-Clamp ist hart
+auf 0,5–6,0 km/h verdrahtet und müsste mitziehen, sonst widersprechen sich
+Pad und Integration.
 
 ---
 
-## 🔧 Plattform & Betrieb
+## Tipp statt Feature: Wochen-/Monatsstatistik
 
-### Diagnose-Sensoren
-Verbindungsqualität (RSSI), Anzahl Reconnects, letzte Fehlermeldung, Uptime der
-BLE-Verbindung. Hilft massiv beim Debuggen der BLE-Strecke – gerade weil BLE
-bekanntlich zickig ist.
+Eigene Wochen-/Monats-Sensoren sind **nicht nötig**: Die HA-Integration
+`utility_meter` erzeugt täglich/wöchentlich/monatlich Zähler aus einem
+`TOTAL_INCREASING`-Sensor – und `sensor.walkingpad_total_steps` erfüllt das
+bereits. Kostet nur YAML, null Integrations-Code. Vor eigenen Sensoren
+ausprobieren.
 
-### Batterie-Sensor (falls das Protokoll hergibt)
-Prüfen, ob das C1 Batteriestands-Pakete sendet; falls ja, als Sensor exponieren.
+---
 
-### Sauberes Multi-Device
-Services mit Targeting (siehe OPTIMIZATION.md Nr. 14) – dann wird die Integration
-auch für Nutzer mit zwei Pads brauchbar.
+## Langfristziel
 
-### HACS-Default-Repository
-Aktuell Installation als Custom Repository. Bei genug Feedback/Reifegrad ließe sich
-ein PR an die HACS-Default-Liste stellen – mehr Sichtbarkeit, einfachere Installation.
+**HACS-Default-Repository** – mehr Sichtbarkeit, einfachere Installation.
+Aber erst nach etwas Realwelt-Betrieb mit der stabilisierten Version.
+
+---
+
+## Bewusst gestrichen / bereits erledigt (2026-12-26)
+
+- **Multi-Device/Service-Targeting** – bereits mit Optimierung #14 umgesetzt.
+- **Session-Werte über HA-Neustarts retten** – erledigt sich seit der Entscheidung
+  „Band läuft bei HA-Neustart weiter": Das Pad behält seine Session-Zähler selbst,
+  der Reconnect liest sie aus. Nur ein Power-Cycle am Pad während HA aus ist
+  weiterhin ein Verlust (protokollbedingt).
+- **Batterie-Sensor** – das C1 hat keinen Akku (Netzbetrieb).
+- **Eigene Wochen-/Monats-Sensoren** – `utility_meter` erledigt das (siehe Tipp oben).
+- **Letzte Session (`ask_hist`), Trainingsziel (`set_pref_target`), Child-Lock** –
+  Library-Funktionen vorhanden, aber C1-Unterstützung unbestätigt; ohne positives
+  Gerätetest-Ergebnis kein Code dafür.
+- **Einheiten umschalten (km/mi)** – würde die fest metrische Umrechnung
+  (`dist/100`, `speed/10`) brechen; nur mit mitlesender Einheiten-Logik sinnvoll.
+- **Display-Einstellungen** – kosmetisch, zu niedriger Nutzwert.
+- **RSSI-Diagnose** – stack-abhängig und unzuverlässig (Rest der Diagnose-Sensoren
+  bleibt als Kandidat #3 bestehen).
 
 ---
 
