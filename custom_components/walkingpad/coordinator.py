@@ -7,7 +7,7 @@ from typing import Any
 
 from bleak import BleakScanner
 from bleak.exc import BleakError
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from ph4_walkingpad.pad import Controller, WalkingPad, WalkingPadCurStatus
@@ -103,7 +103,16 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             return False
 
     def _on_status(self, sender, status: WalkingPadCurStatus) -> None:
-        """Callback für Status-Updates vom Gerät (läuft im BLE-Thread)."""
+        """Callback für Status-Updates vom Gerät (läuft im BLE-Thread).
+
+        Reicht das Update nur thread-sicher an den HA-Event-Loop weiter,
+        statt den State direkt aus dem BLE-Thread zu verändern.
+        """
+        self.hass.loop.call_soon_threadsafe(self._handle_status, status)
+
+    @callback
+    def _handle_status(self, status: WalkingPadCurStatus) -> None:
+        """Verarbeitet einen Status-Update im Event-Loop."""
         self._last_status = status
         _LOGGER.debug(
             "Status empfangen: steps=%s dist=%s speed=%s belt_state=%s",
