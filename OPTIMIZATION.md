@@ -169,12 +169,17 @@ allein (Wert kleiner als vorher) bleibt protokollbedingt – als Limitation doku
 
 ## Nachträgliche Entscheidungen
 
-- **`UPDATE_INTERVAL` auf 5 s gesetzt (2026-12-26, Nutzerentscheidung).** Die automatische
-  Hintergrund-Abfrage pollen jetzt alle 5 s statt jede Sekunde. Befehle (Buttons, Number,
-  Services) sind davon unberührt: Sie werden sofort gesendet und lösen einen sofortigen
-  Refresh aus (`async_request_refresh`, Immediate-Debouncer). Ein wachsendes Intervall
-  (2 → 5 → 10 …) wurde verworfen – es würde genau im Lauf-Betrieb die Live-Anzeige
-  verschlechtern; der Reconnect-Backoff (#6) deckt den sinnvollen Fall bereits ab.
+- **`UPDATE_INTERVAL` aktivitätsabhängig: 1 s beim Laufen / 5 s im Leerlauf
+  (2026-12-26, Nutzerentscheidung).** Der Coordinator setzt `update_interval` am Ende
+  jedes Updates abhängig von `is_running` (belt_state == Läuft ODER Speed > 0); Start
+  und Disconnect beginnen im Leerlauf-Intervall. Befehle (Buttons, Number, Services)
+  sind davon unberührt: Sie werden sofort gesendet und lösen einen sofortigen Refresh
+  aus (`async_request_refresh`, Immediate-Debouncer). Zuvor galt fest 5 s, davor 1 s.
+  Ein wachsendes Intervall (2 → 5 → 10 …) und ein Push-Refresh bei spontanen
+  Geräte-Paketen wurden verworfen (letzteres, weil die Referenzprojekte alle aktiv
+  pollen und spontane Pakete nicht belegt sind). Bekannter Trade-off: Ein externer
+  Start (Fernbedienung) im Leerlauf wird erst beim nächsten langsamen Poll bemerkt
+  (bis zu 5 s), danach schaltet die Integration automatisch auf 1 s um.
 - **`async_disconnect()` stoppt das Band nicht mehr.** Zuvor wurde beim Unload/HA-Neustart
   `stop_belt()` gesendet. Nach Nutzerentscheidung gilt: HA ausschalten heißt nicht Band
   anhalten – es wird nur die BLE-Verbindung getrennt. Die Schritte während der HA-Auszeit

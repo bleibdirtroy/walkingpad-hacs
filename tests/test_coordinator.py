@@ -229,3 +229,29 @@ async def test_daily_start_survives_restart(hass):
     # Startwert 500 wurde geladen -> heute = 800 - 500 = 300
     assert data["daily_steps"] == 300
     assert new_coordinator._daily_start_steps == 500
+
+
+async def test_update_interval_adapts_to_running_state(hass):
+    """Poll-Intervall ist aktivitaetsabhaengig: 1s beim Laufen, 5s im Leerlauf."""
+    from datetime import timedelta
+
+    from custom_components.walkingpad.const import (
+        UPDATE_INTERVAL_IDLE,
+        UPDATE_INTERVAL_RUNNING,
+    )
+
+    coordinator = _make_coordinator(hass)
+    # Start immer im Leerlauf-Intervall
+    assert coordinator.update_interval == timedelta(seconds=UPDATE_INTERVAL_IDLE)
+
+    # Band laeuft -> schnelles Intervall
+    await _update(coordinator, make_status(belt_state=1, speed=30))
+    assert coordinator.update_interval == timedelta(seconds=UPDATE_INTERVAL_RUNNING)
+
+    # Wieder Leerlauf -> langsames Intervall
+    await _update(coordinator, make_status(belt_state=0, speed=0))
+    assert coordinator.update_interval == timedelta(seconds=UPDATE_INTERVAL_IDLE)
+
+    # Speed > 0 zaehlt auch als "laeuft" (belt_state hinkt manchmal hinterher)
+    await _update(coordinator, make_status(belt_state=0, speed=20))
+    assert coordinator.update_interval == timedelta(seconds=UPDATE_INTERVAL_RUNNING)

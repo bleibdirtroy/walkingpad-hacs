@@ -17,7 +17,8 @@ from .const import (
     RECONNECT_BACKOFF,
     SAVE_INTERVAL,
     STATUS_TIMEOUT,
-    UPDATE_INTERVAL,
+    UPDATE_INTERVAL_IDLE,
+    UPDATE_INTERVAL_RUNNING,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,7 +47,9 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name=f"{DOMAIN}_{name}",
-            update_interval=timedelta(seconds=UPDATE_INTERVAL),
+            # Start im Leerlauf-Intervall; das erste Update passt es
+            # abhaengig vom Geraetestatus an (siehe Ende von _async_update_data)
+            update_interval=timedelta(seconds=UPDATE_INTERVAL_IDLE),
         )
         self.address = address
         self.device_name = name
@@ -315,6 +318,12 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
             total_distance, device_speed, data["is_running"],
         )
 
+        # Poll-Intervall an den Status anpassen: schnell beim Laufen,
+        # langsam im Leerlauf. Befehle refreshen unabhaengig davon sofort.
+        self.update_interval = timedelta(
+            seconds=UPDATE_INTERVAL_RUNNING if data["is_running"] else UPDATE_INTERVAL_IDLE
+        )
+
         self._connected = True
         return data
 
@@ -367,3 +376,5 @@ class WalkingPadCoordinator(DataUpdateCoordinator):
                     _LOGGER.warning("Fehler beim Trennen: %s", err)
             self._connected = False
             self.controller = None
+            # Zurueck auf Leerlauf-Intervall, bis das naechste Update den Status kennt
+            self.update_interval = timedelta(seconds=UPDATE_INTERVAL_IDLE)

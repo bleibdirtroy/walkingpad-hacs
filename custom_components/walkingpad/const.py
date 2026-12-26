@@ -16,10 +16,12 @@ MIN_SPEED: Final = 0.5
 MAX_SPEED: Final = 6.0
 SPEED_STEP: Final = 0.5
 
-# Update Interval der automatischen Hintergrund-Abfrage (Sekunden).
+# Update-Intervalle der automatischen Hintergrund-Abfrage (Sekunden).
+# Aktivitaetsabhaengig: schnell waehrend das Band laeuft, langsam im Leerlauf.
 # Befehle (Buttons/Services) gehen davon unabhaengig sofort durch und
 # loesen einen sofortigen Refresh aus.
-UPDATE_INTERVAL: Final = 5
+UPDATE_INTERVAL_RUNNING: Final = 1
+UPDATE_INTERVAL_IDLE: Final = 5
 
 # Timeout beim Warten auf eine Status-Antwort des Geräts (Sekunden)
 STATUS_TIMEOUT: Final = 3
