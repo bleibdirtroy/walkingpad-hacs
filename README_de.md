@@ -104,6 +104,22 @@ service: walkingpad.stop           # Band stoppen
 service: walkingpad.set_speed      # Geschwindigkeit setzen (data: {speed: 3.5})
 ```
 
+Die Services unterstützen **Targets** (Entität/Gerät/Bereich) – bei mehreren
+WalkingPads steuerst du damit gezielt ein bestimmtes Gerät an. Ohne Target
+werden alle konfigurierten WalkingPads angesprochen.
+
+## ⚙️ Optionen
+
+Über **Einstellungen → Geräte & Dienste → WalkingPad → Konfigurieren**:
+
+| Option | Beschreibung |
+|--------|--------------|
+| `mode_on_connect` | Bei Verbindung in den Manuell-Modus schalten (Standard: an). Bei „aus" behält das Pad seinen zuletzt eingestellten Modus. |
+
+Ist das WalkingPad beim Start von Home Assistant nicht erreichbar, lädt die
+Integration trotzdem – die Entitäten zeigen `unavailable`, sobald das Pad in
+Reichweite ist, wird automatisch (mit Backoff) nachverbunden.
+
 ## 🔗 Credits
 
 - [ph4-walkingpad](https://pypi.org/project/ph4-walkingpad/) - Bluetooth Protokoll Library

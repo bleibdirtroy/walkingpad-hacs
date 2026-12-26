@@ -22,6 +22,8 @@ integration/
 ├── AGENTS.md                 # This file
 ├── README.md                 # English documentation (HACS shows this)
 ├── README_de.md              # German documentation
+├── OPTIMIZATION.md           # Umgesetzte Stabilitäts-/Performance-Fixes (Stand: alle erledigt)
+├── FEATURES.md               # Ideen für neue Features (ungenutzt, Idee-Sammlung)
 ├── LICENSE                   # MIT License
 ├── hacs.json                 # HACS configuration
 ├── .gitignore                # Python/HA ignores
@@ -30,9 +32,10 @@ integration/
     └── walkingpad/           # The actual integration
         ├── manifest.json     # HA integration manifest (version, requirements)
         ├── __init__.py       # Setup, services, platform loading
-        ├── config_flow.py    # Setup wizard (auto-discovery by name "WalkingPad")
-        ├── const.py          # Constants (DOMAIN, speeds, etc.)
+        ├── config_flow.py    # Setup wizard (auto-discovery by name "WalkingPad") + OptionsFlow
+        ├── const.py          # Constants (DOMAIN, speeds, backoff, etc.)
         ├── coordinator.py    # DataUpdateCoordinator - BLE connection & data
+        ├── entity.py         # Shared base entity (DeviceInfo, available)
         ├── sensor.py         # Sensors (session, daily, total)
         ├── number.py         # Speed slider (0.5-6.0 km/h)
         ├── button.py         # Start/Stop, speed presets, mode buttons
@@ -68,7 +71,7 @@ integration/
 |------|----------|-------|
 | Session | `speed`, `steps`, `distance`, `time`, `status` | Device restart |
 | Daily | `daily_steps`, `daily_distance` | Midnight (00:00) |
-| Total | `total_steps`, `total_distance` | Never (persistent via RestoreEntity) |
+| Total | `total_steps`, `total_distance` | Never (persistent via coordinator `Store` in `.storage/`) |
 
 ### Controls
 - **Number:** `speed` (slider 0.5-6.0 km/h, step 0.5)
@@ -87,7 +90,8 @@ integration/
 - **Discovery:** Searches for device name `"WalkingPad"`, stores MAC address
 - **Range:** Device must be within Bluetooth range
 - **Cloud:** **NONE** - completely local
-- **Reconnect:** Automatic on HA restart
+- **Reconnect:** Automatic with exponential backoff (5s → 300s, see `RECONNECT_BACKOFF` in `const.py`)
+- **Setup:** Entry loads even if the pad is offline; entities show `unavailable` until connected
 
 ---
 
@@ -146,7 +150,10 @@ git push origin v1.2.0
 - ✅ Only use **real values from the device** (no estimated/calculated calories!)
 - ✅ Keep it **100% local** - no cloud, no external APIs
 - ✅ Use `CoordinatorEntity` for all entities
-- ✅ Use `RestoreEntity` for persistent values (total stats)
+- ✅ Use the coordinator `Store` (`.storage/`) for persistent values (total + daily stats)
+- ✅ Keep compatibility with the **minimum HA version in `hacs.json`** (currently 2024.1.0) -
+  check helper signatures when HA changes them (example: `async_extract_config_entry_ids`
+  changed in 2025.12; see `_async_extract_entry_ids` in `__init__.py` for the compat pattern)
 - ✅ Update **both** READMEs (English + German)
 - ✅ Bump version in `manifest.json` for releases
 - ✅ Create git tag for HACS releases
@@ -176,8 +183,9 @@ git push origin v1.2.0
 | Add/change sensors | `sensor.py` |
 | Add/change buttons | `button.py` |
 | Change speed slider | `number.py` |
+| Shared entity base / device info | `entity.py` |
 | BLE logic, connection | `coordinator.py` |
-| Setup flow, auto-discovery | `config_flow.py` |
+| Setup flow, auto-discovery, options | `config_flow.py` |
 | Version, requirements | `manifest.json` |
 | HACS metadata | `hacs.json` |
 | Documentation | `README.md` + `README_de.md` |
@@ -202,5 +210,5 @@ This project was developed with AI assistance (Claude). All code is reviewed, te
 
 ---
 
-**Last updated:** 2025-01-26
+**Last updated:** 2026-12-26
 **Maintainer:** @bleibdirtroy

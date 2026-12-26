@@ -104,6 +104,22 @@ service: walkingpad.stop           # Stop belt
 service: walkingpad.set_speed      # Set speed (data: {speed: 3.5})
 ```
 
+The services support **targets** (entity/device/area) – with multiple WalkingPads
+this lets you control a specific device. Without a target, all configured
+WalkingPads are addressed.
+
+## ⚙️ Options
+
+Via **Settings → Devices & Services → WalkingPad → Configure**:
+
+| Option | Description |
+|--------|-------------|
+| `mode_on_connect` | Switch to manual mode on connect (default: on). If off, the pad keeps its last set mode. |
+
+If the WalkingPad is out of range when Home Assistant starts, the integration
+still loads – entities show `unavailable` and the coordinator reconnects
+automatically (with backoff) once the pad is in range.
+
 ## 🔗 Credits
 
 - [ph4-walkingpad](https://pypi.org/project/ph4-walkingpad/) - Bluetooth protocol library
